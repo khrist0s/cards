@@ -19,6 +19,7 @@ let games = [], catalog = {}, priced = "", loaded = false;
 let view = "collection", shown = { mine: PAGE, find: PAGE }, editing = null;
 
 /* ---------- prices ---------- */
+const pricedAt = () => Date.parse(priced.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")); // Safari needs the colon in +00:00
 async function loadCatalog() {
   try {
     const meta = await (await fetch("data/meta.json", { cache: "no-cache" })).json();
@@ -31,7 +32,7 @@ async function loadCatalog() {
     games = meta.games; priced = meta.updated; loaded = true;
     for (const s of ["game", "findgame"])
       $(s).replaceChildren(new Option("All games", ""), ...games.map(g => new Option(g.name, g.id)));
-    const age = (Date.now() - Date.parse(priced.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"))) / 864e5;
+    const age = (Date.now() - pricedAt()) / 864e5;
     if (age > 3) notice(`Prices haven't updated for ${Math.floor(age)} days. Open the Actions tab of your GitHub app repository and run "Update prices".`);
   } catch {
     notice("Prices couldn't be loaded. Check your connection, then reopen the app. Your collection is safe.");
@@ -128,6 +129,8 @@ function drawStats() {
   const tone = (id, n, base) => { $(id).className = `${base} ${n < -.005 ? "down" : n > .005 ? "up" : ""}`; };
   $("wday").textContent = pl(change); tone("wday", change, "");
   $("wdaypct").textContent = was ? `${pct(change, was).slice(2, -1)} since the last update` : "Starts with the next price update";
+  const at = pricedAt();
+  $("wtime").textContent = at ? `Prices last updated ${new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
   $("wpaid").textContent = money(invested);
   $("wpaidnote").textContent = paidFor < count ? `${paidFor} of ${count} items have a price paid` : "";
   $("wtotal").textContent = money(worth);
@@ -432,6 +435,7 @@ function showPage() {
   document.body.classList.toggle("over", over);
   document.querySelector("header").inert = document.querySelector("main").inert = over;
   if (over) $(now).scrollTop = 0; else scrollTo(0, 0);
+  if (over && $("edit").open) $("edit").close();
   drawChart(); drawWelcomeChart();
 }
 addEventListener("hashchange", showPage);
