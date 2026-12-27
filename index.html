@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'self' https://api.github.com;img-src 'self' data: https://tcgplayer-cdn.tcgplayer.com">
+<meta name="theme-color" content="#1546d8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My cards">
+<title>My card collection</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>My cards</h1>
+      <button id="sync" class="ghost" type="button">Sync off</button>
+    </div>
+    <div class="worth">
+      <div>
+        <p id="total">$0.00</p>
+        <p id="sub"></p>
+      </div>
+      <svg id="chart" role="img" aria-label="Collection value over time" hidden></svg>
+    </div>
+    <nav>
+      <button data-view="collection" type="button">Collection</button>
+      <button data-view="add" type="button">Add cards</button>
+      <button data-view="settings" type="button">Settings</button>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <p id="notice" role="status" hidden></p>
+
+  <section id="collection">
+    <div class="bar">
+      <input id="filter" type="search" placeholder="Search my cards" aria-label="Search my cards">
+      <select id="game" aria-label="Game"></select>
+      <select id="sort" aria-label="Sort by">
+        <option value="value">Highest value</option>
+        <option value="up">Biggest gain today</option>
+        <option value="down">Biggest drop today</option>
+        <option value="recent">Recently added</option>
+        <option value="name">Name</option>
+      </select>
+    </div>
+    <div id="mine" class="grid"></div>
+    <button id="more1" class="plain" type="button" hidden>Show more</button>
+  </section>
+
+  <section id="add" hidden>
+    <div class="bar">
+      <input id="find" type="search" placeholder="Name, number or set, e.g. luffy op05" aria-label="Find a card">
+      <select id="findgame" aria-label="Game"></select>
+    </div>
+    <p id="found" class="hint"></p>
+    <div id="results" class="grid"></div>
+    <button id="more2" class="plain" type="button" hidden>Show more</button>
+  </section>
+
+  <section id="settings" hidden>
+    <h2>Sync between phone and desktop</h2>
+    <p>Enter the same two things on each device. They're saved only on that device.</p>
+    <form id="syncform">
+      <label>Private data repository
+        <input id="repo" placeholder="your-name/card-data" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+      <label>GitHub token
+        <input id="token" type="password" autocomplete="off" required></label>
+      <div class="row"><button type="submit">Connect</button><button id="disconnect" class="plain" type="button">Disconnect</button></div>
+      <p id="syncmsg" class="hint" role="status"></p>
+    </form>
+    <h2>Backup</h2>
+    <div class="row">
+      <button id="csv" class="plain" type="button">Export spreadsheet</button>
+      <button id="json" class="plain" type="button">Export backup</button>
+      <button id="restore" class="plain" type="button">Restore backup</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <h2>About the prices</h2>
+    <p id="about"></p>
+  </section>
+</main>
+
+<dialog id="edit">
+  <form id="editform">
+    <div class="pick"><img id="eimg" alt="" width="120" height="168"><div><h2 id="ename"></h2><p id="eset"></p><p id="eprice"></p><a id="elink" target="_blank" rel="noopener">View on TCGplayer</a></div></div>
+    <label>Printing <select id="eprint"></select></label>
+    <div class="two">
+      <label>Condition <select id="econd"><option>Near Mint</option><option>Lightly Played</option><option>Moderately Played</option><option>Heavily Played</option><option>Damaged</option><option>Sealed</option><option>Graded</option></select></label>
+      <label>Quantity <input id="eqty" type="number" inputmode="numeric" min="1" max="9999" step="1" required></label>
+    </div>
+    <label>Paid per card, optional <input id="epaid" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$"></label>
+    <div class="row"><button id="esave" type="submit">Save</button><button id="ecancel" class="plain" type="button">Cancel</button><button id="edel" class="plain danger" type="button">Remove</button></div>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden><span></span> <button type="button">Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,311 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const money = n => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+const PAGE = 60;
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("cards." + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("cards." + k, JSON.stringify(v)); return true; } catch { return false; } }
+};
+
+// entries: id -> {g game, p product id, n name, no number, s set, v printing, c condition, q quantity, paid, a added, u updated}
+//          a removed card is {d: 1, u}, so that the removal syncs too
+// history: day -> total value
+let state = store.get("state", { entries: {}, history: {} });
+let conf = store.get("sync", null);
+let games = [], catalog = {}, priced = "", loaded = false;
+let view = "collection", shown = { mine: PAGE, find: PAGE }, editing = null;
+
+/* ---------- prices ---------- */
+async function loadCatalog() {
+  try {
+    const meta = await (await fetch("data/meta.json", { cache: "no-cache" })).json();
+    await Promise.all(meta.games.map(async g => {
+      const d = await (await fetch(`data/${g.id}.json`, { cache: "no-cache" })).json();
+      const cards = d.cards.map(([id, name, no, rarity, s, prices]) =>
+        ({ g: g.id, id, name, no, rarity, set: d.sets[s], prices, text: `${name} ${no} ${d.sets[s]} ${rarity}`.toLowerCase() }));
+      catalog[g.id] = { cards, byId: new Map(cards.map(c => [c.id, c])) };
+    }));
+    games = meta.games; priced = meta.updated; loaded = true;
+    for (const s of ["game", "findgame"])
+      $(s).replaceChildren(new Option("All games", ""), ...games.map(g => new Option(g.name, g.id)));
+    const age = (Date.now() - Date.parse(priced.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"))) / 864e5;
+    if (age > 3) notice(`Prices haven't updated for ${Math.floor(age)} days. Open the Actions tab of your GitHub app repository and run "Update prices".`);
+  } catch {
+    notice("Prices couldn't be loaded. Check your connection, then reopen the app. Your collection is safe.");
+  }
+}
+const notice = t => { $("notice").textContent = t; $("notice").hidden = !t; };
+const cardOf = e => catalog[e.g]?.byId.get(e.p);
+const priceOf = e => cardOf(e)?.prices[e.v]?.[0] ?? null;
+const beforeOf = e => cardOf(e)?.prices[e.v]?.[1] ?? null;
+const moveOf = e => { const p = priceOf(e), b = beforeOf(e); return p == null || b == null ? 0 : p - b; };
+const mine = () => Object.entries(state.entries).filter(([, e]) => !e.d).map(([id, e]) => ({ id, ...e }));
+const picture = id => `https://tcgplayer-cdn.tcgplayer.com/product/${Number(id)}_200w.jpg`;
+
+/* ---------- drawing ---------- */
+function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; }
+function tile(pid, name, lines, price, move, onclick) {
+  const b = el("button", "card"); b.type = "button"; b.onclick = onclick;
+  const i = el("img"); i.loading = "lazy"; i.alt = ""; i.src = picture(pid);
+  b.append(i, el("b", "", name), el("span", "price", price));
+  if (move) b.append(el("span", "move " + (move > 0 ? "up" : "down"), signed(move)));
+  for (const l of lines) if (l) b.append(el("span", "", l));
+  return b;
+}
+const signed = n => (n > 0 ? "▲\u00a0" : "▼\u00a0") + money(Math.abs(n));
+
+function drawHeader() {
+  const all = mine();
+  let total = 0, move = 0, paid = 0, paidWorth = 0, none = 0, count = 0;
+  for (const e of all) {
+    const p = priceOf(e); count += e.q;
+    if (p == null) { none += e.q; continue; }
+    total += p * e.q; move += moveOf(e) * e.q;
+    if (e.paid != null) { paid += e.paid * e.q; paidWorth += p * e.q; }
+  }
+  $("total").textContent = loaded ? money(total) : "…";
+  const bits = [`${count} card${count === 1 ? "" : "s"}`];
+  if (loaded) {
+    if (Math.abs(move) >= .005) bits.push(`${signed(move)} since the last update`);
+    if (paid) bits.push(`${signed(paidWorth - paid)} vs. what you paid`);
+    if (none) bits.push(`${none} without a price`);
+  }
+  $("sub").textContent = bits.join(" · ");
+  drawChart();
+  return { total, count };
+}
+function drawChart() {
+  const pts = Object.entries(state.history).sort(([a], [b]) => a < b ? -1 : 1);
+  const svg = $("chart"); svg.toggleAttribute("hidden", pts.length < 2);
+  if (pts.length < 2) return;
+  const w = svg.clientWidth || 300, h = 70, v = pts.map(p => p[1]);
+  const t = pts.map(p => Date.parse(p[0])), lo = Math.min(...v), hi = Math.max(...v);
+  const x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * w, y = n => hi === lo ? h / 2 : 6 + (hi - n) / (hi - lo) * (h - 12);
+  const day = d => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const NS = "http://www.w3.org/2000/svg", path = document.createElementNS(NS, "path");
+  path.setAttribute("d", v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join(""));
+  const label = (txt, px, anchor) => { const e = document.createElementNS(NS, "text"); e.textContent = txt; e.setAttribute("x", px); e.setAttribute("y", 92); e.setAttribute("text-anchor", anchor); return e; };
+  svg.replaceChildren(path, label(`${day(pts[0][0])}, ${money(v[0])}`, 0, "start"), label(day(pts.at(-1)[0]), w, "end"));
+}
+const matches = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.includes(w));
+
+function drawMine() {
+  const q = $("filter").value.trim(), g = $("game").value, all = mine();
+  const list = all.filter(e => (!g || e.g === g) && matches(`${e.n} ${e.no} ${e.s} ${e.v} ${e.c}`.toLowerCase(), q));
+  const worth = e => (priceOf(e) ?? -1) * e.q, by = {
+    value: (a, b) => worth(b) - worth(a), up: (a, b) => moveOf(b) * b.q - moveOf(a) * a.q, down: (a, b) => moveOf(a) * a.q - moveOf(b) * b.q,
+    recent: (a, b) => b.a - a.a, name: (a, b) => a.n.localeCompare(b.n)
+  };
+  list.sort(by[$("sort").value]);
+  const box = $("mine");
+  if (!list.length) {
+    const d = el("div", "empty", all.length ? "None of your cards match that search." : "Your collection is empty.");
+    if (!all.length) { const b = el("button", "", "Add your first card"); b.type = "button"; b.onclick = () => go("add"); d.append(el("br"), b); }
+    box.replaceChildren(d);
+  } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
+    const p = priceOf(e);
+    return tile(e.p, e.n, [[e.s, e.no].filter(Boolean).join(" · "), `${e.v}, ${e.c}`, e.q > 1 && `${e.q} copies${p == null ? "" : `, ${money(p)} each`}`],
+      p == null ? (loaded ? "No price" : "…") : money(p * e.q), Math.round(moveOf(e) * e.q * 100) / 100, () => openEdit(e, e.id));
+  }));
+  $("more1").hidden = list.length <= shown.mine;
+}
+function drawFind() {
+  const q = $("find").value.trim(), g = $("findgame").value;
+  const box = $("results");
+  if (!loaded || q.length < 2) {
+    box.replaceChildren(); $("more2").hidden = true;
+    $("found").textContent = loaded ? "Type at least two letters or numbers." : "Loading the card list…"; return;
+  }
+  const low = q.toLowerCase();
+  const list = games.filter(x => !g || x.id === g).flatMap(x => catalog[x.id].cards.filter(c => matches(c.text, q)));
+  const rank = c => c.name.toLowerCase().startsWith(low) || c.no.toLowerCase() === low ? 0 : 1;
+  list.sort((a, b) => rank(a) - rank(b));
+  $("found").textContent = list.length ? `${list.length.toLocaleString()} found, newest sets first` : "Nothing found. Try fewer words, or just the card number.";
+  const have = {};
+  for (const e of mine()) have[e.g + e.p] = (have[e.g + e.p] || 0) + e.q;
+  box.replaceChildren(...list.slice(0, shown.find).map(c => {
+    const ps = Object.values(c.prices).map(p => p[0]).filter(p => p != null).sort((a, b) => a - b);
+    const price = !ps.length ? "No price" : ps[0] === ps.at(-1) ? money(ps[0]) : `${money(ps[0])}+`;
+    return tile(c.id, c.name, [[c.set, c.no].filter(Boolean).join(" · "), c.rarity, have[c.g + c.id] && `You have ${have[c.g + c.id]}`], price, 0,
+      () => openEdit({ g: c.g, p: c.id, n: c.name, no: c.no, s: c.set, v: Object.keys(c.prices)[0] || "Normal", c: c.no ? "Near Mint" : "Sealed", q: 1 }));
+  }));
+  $("more2").hidden = list.length <= shown.find;
+}
+function draw() {
+  const { total } = drawHeader();
+  for (const s of ["collection", "add", "settings"]) $(s).hidden = s !== view;
+  document.querySelectorAll("nav button").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  if (view === "collection") drawMine();
+  if (view === "add") drawFind();
+  $("about").textContent = `These are TCGplayer market prices, copied once a day by TCGCSV${priced ? ` and last updated ${priced.slice(0, 10)}` : ""}. They don't change with the condition or grade you choose.`;
+  return total;
+}
+function go(v) { view = v; draw(); scrollTo(0, 0); if (v === "add") $("find").focus(); }
+
+/* ---------- changing the collection ---------- */
+function commit() {
+  recordValue();
+  if (!store.set("state", state)) notice("This browser couldn't save your change. Free up space or turn off private browsing.");
+  draw(); queueSync();
+}
+function recordValue() {
+  if (!loaded || !Object.keys(state.entries).length) return;
+  const day = priced.slice(0, 10), total = Math.round(mine().reduce((s, e) => s + (priceOf(e) ?? 0) * e.q, 0) * 100) / 100;
+  if (/^\d{4}-\d\d-\d\d$/.test(day)) state.history[day] = total;
+}
+const keyOf = e => [e.g, e.p, e.v, e.c].join("|");
+function openEdit(e, id = null) {
+  editing = { e, id };
+  const c = cardOf(e), prints = [...new Set([e.v, ...Object.keys(c?.prices || {})])];
+  $("eimg").src = picture(e.p); $("ename").textContent = e.n;
+  $("eset").textContent = [e.s, e.no].filter(Boolean).join(" · ");
+  $("elink").href = `https://www.tcgplayer.com/product/${Number(e.p)}`;
+  $("eprint").replaceChildren(...prints.map(p => new Option(p, p))); $("eprint").value = e.v;
+  $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? "";
+  $("edel").hidden = !id; $("esave").textContent = id ? "Save" : "Add to collection";
+  editPrice(); $("edit").showModal();
+}
+function editPrice() {
+  const p = priceOf({ ...editing.e, v: $("eprint").value });
+  $("eprice").textContent = p == null ? "No market price" : `Market price ${money(p)}`;
+}
+$("eprint").onchange = editPrice;
+$("ecancel").onclick = () => $("edit").close();
+$("editform").onsubmit = ev => {
+  ev.preventDefault();
+  const { e, id } = editing, now = Date.now(), before = structuredClone(state.entries);
+  const paid = $("epaid").value === "" ? null : Number($("epaid").value);
+  const next = { g: e.g, p: e.p, n: e.n, no: e.no, s: e.s, v: $("eprint").value, c: $("econd").value, q: Number($("eqty").value), paid, a: e.a || now, u: now };
+  const key = keyOf(next), same = state.entries[key];
+  if (key !== id && same && !same.d) { // already have this exact card: combine
+    if (same.paid != null && paid != null) next.paid = Math.round((same.paid * same.q + paid * next.q) / (same.q + next.q) * 100) / 100;
+    else next.paid = same.paid ?? paid;
+    next.q += same.q; next.a = same.a;
+  }
+  if (id && id !== key) state.entries[id] = { d: 1, u: now };
+  state.entries[key] = next;
+  $("edit").close(); commit(); toast(id ? "Saved" : `Added ${e.n}`, before);
+};
+$("edel").onclick = () => {
+  const before = structuredClone(state.entries);
+  state.entries[editing.id] = { d: 1, u: Date.now() };
+  $("edit").close(); commit(); toast(`Removed ${editing.e.n}`, before);
+};
+let toastTimer;
+function toast(text, before) {
+  const t = $("toast"); t.hidden = false; t.firstElementChild.textContent = text;
+  const after = structuredClone(state.entries);
+  t.lastElementChild.onclick = () => {
+    const now = Date.now();
+    for (const k of Object.keys(after)) if (JSON.stringify(after[k]) !== JSON.stringify(before[k]))
+      state.entries[k] = before[k] ? { ...before[k], u: now } : { d: 1, u: now };
+    t.hidden = true; commit();
+  };
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 6000);
+}
+
+/* ---------- sync through a private GitHub repository ---------- */
+const b64 = s => { let r = ""; for (const b of new TextEncoder().encode(s)) r += String.fromCharCode(b); return btoa(r); };
+const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0)));
+const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history) }, null, 1);
+const sorted = o => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1));
+function merge(a, b) { // the newest change to each card wins
+  const entries = { ...a.entries };
+  for (const [k, e] of Object.entries(b.entries || {})) if (!entries[k] || e.u > entries[k].u) entries[k] = e;
+  return { entries, history: { ...b.history, ...a.history } };
+}
+async function github(method, body) {
+  const res = await fetch(`https://api.github.com/repos/${conf.repo}/contents/collection.json`, {
+    method, cache: "no-store", body: body && JSON.stringify(body),
+    headers: { Authorization: `Bearer ${conf.token}`, Accept: "application/vnd.github+json" }
+  });
+  return res;
+}
+let syncing = false, again = false, timer;
+function queueSync() { if (conf) { clearTimeout(timer); timer = setTimeout(sync, 1200); } }
+function status(short, long = "") { $("sync").textContent = short; $("syncmsg").textContent = long; }
+async function sync() {
+  if (!conf) return status("Sync off");
+  if (syncing) { again = true; return; }
+  syncing = true; status("Syncing…");
+  try {
+    for (let n = 0; ; n++) {
+      const res = await github("GET");
+      let sha, remote = "";
+      if (res.ok) { const f = await res.json(); sha = f.sha; remote = unb64(f.content); }
+      else if (res.status !== 404) throw res.status;
+      else {
+        const repo = await fetch(`https://api.github.com/repos/${conf.repo}`, { cache: "no-store", headers: { Authorization: `Bearer ${conf.token}` } });
+        if (!repo.ok) throw repo.status;
+        if (!(await repo.json()).private) throw "public";
+      }
+      state = merge(state, remote ? JSON.parse(remote) : { entries: {}, history: {} });
+      recordValue(); store.set("state", state); draw();
+      const text = tidy(state);
+      if (text === remote) break;
+      const put = await github("PUT", { message: "Update collection", content: b64(text), sha });
+      if (put.ok) break;
+      if (put.status !== 409 && put.status !== 422 || n > 3) throw put.status; // changed elsewhere meanwhile: merge again
+    }
+    status("Synced", `Connected to ${conf.repo}. Last synced at ${new Date().toLocaleTimeString()}.`);
+  } catch (e) {
+    const why = e === "public" ? "That repository is public. Make it private, then connect again."
+      : e === 401 ? "GitHub didn't accept the token. It may have expired, so create a new one."
+      : e === 404 ? "GitHub can't find that repository. Check the name, and that the token can access it."
+      : e === 403 ? "The token can't save to that repository. It needs Contents: Read and write."
+      : "Couldn't reach GitHub. Your changes are saved on this device and will sync later.";
+    status(typeof e === "number" || e === "public" ? "Sync problem" : "Offline", why);
+  }
+  syncing = false;
+  if (again) { again = false; queueSync(); }
+}
+$("sync").onclick = () => { if (conf && $("sync").textContent === "Synced") sync(); else go("settings"); };
+$("syncform").onsubmit = ev => {
+  ev.preventDefault();
+  const repo = $("repo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/(\.git)?\/?$/, "");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return status("Sync off", "The repository should look like your-name/card-data.");
+  conf = { repo, token: $("token").value.trim() }; store.set("sync", conf); sync();
+};
+$("disconnect").onclick = () => {
+  conf = null; try { localStorage.removeItem("cards.sync"); } catch { }
+  $("token").value = ""; status("Sync off", "Disconnected. Your cards are still on this device.");
+};
+
+/* ---------- backup ---------- */
+function download(name, type, text) {
+  const a = el("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+}
+$("json").onclick = () => download("card-collection-backup.json", "application/json", tidy(state));
+$("csv").onclick = () => {
+  const cell = v => { v = String(v ?? ""); if (/^[=+\-@]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
+  const rows = mine().map(e => { const p = priceOf(e); return [games.find(g => g.id === e.g)?.name || e.g, e.n, e.no, e.s, e.v, e.c, e.q, e.paid, p, p == null ? "" : (p * e.q).toFixed(2)]; });
+  download("card-collection.csv", "text/csv", "\ufeff" + [["Game", "Name", "Number", "Set", "Printing", "Condition", "Quantity", "Paid each", "Market price", "Value"], ...rows].map(r => r.map(cell).join(",")).join("\r\n"));
+};
+$("restore").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  try {
+    const d = JSON.parse(await $("file").files[0].text());
+    if (!d.entries || typeof d.entries !== "object") throw 0;
+    const before = structuredClone(state.entries), now = Date.now();
+    for (const [k, e] of Object.entries(d.entries)) if (!e.d) state.entries[k] = { ...e, u: now };
+    state.history = { ...d.history, ...state.history };
+    commit(); toast("Backup restored", before);
+  } catch { notice("That file isn't a backup from this app."); }
+  $("file").value = "";
+};
+
+/* ---------- start ---------- */
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.view));
+let typing;
+$("filter").oninput = () => { shown.mine = PAGE; drawMine(); };
+$("game").onchange = $("sort").onchange = () => { shown.mine = PAGE; drawMine(); };
+$("find").oninput = $("findgame").onchange = () => { clearTimeout(typing); typing = setTimeout(() => { shown.find = PAGE; drawFind(); }, 150); };
+$("more1").onclick = () => { shown.mine += PAGE; drawMine(); };
+$("more2").onclick = () => { shown.find += PAGE; drawFind(); };
+addEventListener("resize", drawChart);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+if (conf) { $("repo").value = conf.repo; $("token").value = conf.token; }
+draw();
+loadCatalog().then(() => { recordValue(); store.set("state", state); draw(); sync(); });
+navigator.serviceWorker?.register("sw.js").catch(() => { });
