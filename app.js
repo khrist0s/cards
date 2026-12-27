@@ -41,6 +41,7 @@ const notice = t => { $("notice").textContent = t; $("notice").hidden = !t; };
 const cardOf = e => catalog[e.g]?.byId.get(e.p);
 const priceOf = e => cardOf(e)?.prices[e.v]?.[0] ?? null;
 const beforeOf = e => cardOf(e)?.prices[e.v]?.[1] ?? null;
+const endsOf = e => { const p = cardOf(e)?.prices[e.v]; return p?.[2] != null ? { hi: p[2], lo: p[3] } : null; };
 const moveOf = e => { const p = priceOf(e), b = beforeOf(e); return p == null || b == null ? 0 : p - b; };
 const kindOf = e => e.c === "Sealed" ? "sealed" : "card";
 const wasMove = e => { const p = priceOf(e), b = beforeOf(e), pct = state.rules?.pct; return pct && p != null && b && Math.abs(p - b) >= 1 && Math.abs(p - b) / b * 100 >= pct; };
@@ -169,6 +170,7 @@ function drawMine() {
   } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
     const p = priceOf(e);
     return tile(e.p, e.n, [[e.s, e.no].filter(Boolean).join(" · "), `${e.v}, ${e.c}`, e.q > 1 && `${e.q} copies${p == null ? "" : `, ${money(p)} each`}`, !e.q && "Watching",
+      endsOf(e) && `High ${money(endsOf(e).hi)}`, endsOf(e) && `Low ${money(endsOf(e).lo)}`,
       (e.hi != null || e.lo != null) && `Alert at ${[e.hi, e.lo].filter(x => x != null).map(money).join(" or ")}`],
       p == null ? (loaded ? "No price" : "…") : money(p * (e.q || 1)), Math.round(moveOf(e) * (e.q || 1) * 100) / 100, () => openEdit(e, e.id));
   }));
@@ -234,11 +236,39 @@ function openEdit(e, id = null) {
   $("eprint").replaceChildren(...prints.map(p => new Option(p, p))); $("eprint").value = e.v;
   $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? ""; $("ehi").value = e.hi ?? ""; $("elo").value = e.lo ?? "";
   $("edel").hidden = !id; $("esave").textContent = id ? "Save" : "Add to collection";
-  editPrice(); $("edit").showModal();
+  $("edit").showModal(); editPrice();
 }
 function editPrice() {
   const p = priceOf({ ...editing.e, v: $("eprint").value });
   $("eprice").textContent = p == null ? "No market price" : `Market price ${money(p)}`;
+  drawPast();
+}
+const pastFiles = {};
+async function drawPast() {
+  const now = editing, e = { ...now.e, v: $("eprint").value }, box = $("past"), file = `data/history/${e.g}-${e.p % 100}.json`;
+  box.hidden = true;
+  let d;
+  try { d = await (pastFiles[file] ??= fetch(file, { cache: "no-cache" }).then(r => { if (!r.ok) throw r.status; return r.json(); })); }
+  catch { delete pastFiles[file]; return; }
+  const item = d.items[`${e.p}|${e.v}`];
+  if (!item || editing !== now || $("eprint").value !== e.v) return; // another item was opened meanwhile
+  box.hidden = false;
+  const [[hi, hiDay, lo, loDay], row] = item, day = s => new Date(s + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const pts = row.map((c, i) => [d.dates[i], c]).filter(p => p[1] != null);
+  for (const p of [[hiDay, hi], [loDay, lo]]) if (!pts.some(q => q[0] === p[0])) pts.push(p); // a high or low between the weekly points
+  pts.sort((a, b) => a[0] < b[0] ? -1 : 1);
+  $("ehigh").textContent = money(hi / 100); $("ehighd").textContent = day(hiDay);
+  $("elow").textContent = money(lo / 100); $("elowd").textContent = day(loDay);
+  const p = priceOf(e), at = p == null || hi === lo ? null : Math.round((p * 100 - lo) / (hi - lo) * 100);
+  $("enow").textContent = `Since ${day(pts[0][0])}.` + (at == null ? "" : at >= 100 ? " It's at its high now." : at <= 0 ? " It's at its low now." : ` Now ${Math.round((1 - p * 100 / hi) * 100)}% below its high.`);
+  const svg = $("epast"); svg.toggleAttribute("hidden", pts.length < 2);
+  if (pts.length < 2) return;
+  const w = svg.clientWidth, H = svg.clientHeight, t = pts.map(q => Date.parse(q[0])), bottom = H - 24;
+  const x = q => 5 + (Date.parse(q[0]) - t[0]) / (t.at(-1) - t[0]) * (w - 10), y = q => hi === lo ? bottom / 2 : bottom - (q[1] - lo) / (hi - lo) * (bottom - 8);
+  const make = (tag, attrs, text) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text) n.textContent = text; return n; };
+  svg.replaceChildren(make("path", { d: pts.map((q, i) => `${i ? "L" : "M"}${x(q).toFixed(1)} ${y(q).toFixed(1)}`).join("") }),
+    make("circle", { class: "hi", cx: x([hiDay]), cy: y([hiDay, hi]), r: 5 }), make("circle", { class: "lo", cx: x([loDay]), cy: y([loDay, lo]), r: 5 }),
+    make("text", { x: 0, y: H - 4 }, day(pts[0][0])), make("text", { x: w, y: H - 4, "text-anchor": "end" }, day(pts.at(-1)[0])));
 }
 $("eprint").onchange = editPrice;
 $("ecancel").onclick = () => $("edit").close();

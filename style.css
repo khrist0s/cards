@@ -90,3 +90,10 @@ body.home{overflow:hidden}
 #charts text{fill:var(--soft);font-size:13px}
 #charts .note{color:var(--soft);font-size:13px}
 #enter{display:inline-block;margin-top:28px;padding:14px 32px;border-radius:8px;background:var(--green);color:#02140a;font-weight:700;font-size:17px;text-decoration:none}
+#past{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.ends{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px}
+.ends b{display:block;font-size:22px;line-height:1.3;font-variant-numeric:tabular-nums}.ends span{color:var(--soft);font-size:13px}
+#ehigh{color:var(--up)}#elow{color:var(--down)}
+#epast{display:block;width:100%;height:110px;margin:10px 0 4px;overflow:visible}
+#epast path{fill:none;stroke:var(--green);stroke-width:2;stroke-linejoin:round}#epast .hi{fill:var(--up)}#epast .lo{fill:var(--down)}
+#epast text{fill:var(--soft);font-size:13px}#past .hint{margin:4px 0 0}

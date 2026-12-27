@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <section id="welcome">
@@ -110,6 +110,11 @@
 <dialog id="edit">
   <form id="editform">
     <div class="pick"><img id="eimg" alt="" width="120" height="168"><div><h2 id="ename"></h2><p id="eset"></p><p id="eprice"></p><a id="elink" target="_blank" rel="noopener">View on TCGplayer</a></div></div>
+    <div id="past" hidden>
+      <div class="ends"><p>Highest <b id="ehigh"></b><span id="ehighd"></span></p><p>Lowest <b id="elow"></b><span id="elowd"></span></p></div>
+      <svg id="epast" role="img" aria-label="Price history"></svg>
+      <p class="hint" id="enow"></p>
+    </div>
     <label>Printing <select id="eprint"></select></label>
     <div class="two">
       <label>Condition <select id="econd"><option>Near Mint</option><option>Lightly Played</option><option>Moderately Played</option><option>Heavily Played</option><option>Damaged</option><option>Sealed</option><option>Graded</option></select></label>
@@ -125,6 +130,6 @@
   </form>
 </dialog>
 <div id="toast" role="status" hidden><span></span> <button type="button">Undo</button></div>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

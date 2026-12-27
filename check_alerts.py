@@ -43,7 +43,7 @@ def main():
               if g in {x["id"] for x in meta["games"]}}
     met, lines = [], []
     for key, e in sorted(entries.items()):
-        now, before = prices.get(e["g"], {}).get(e["p"], {}).get(e["v"], [None, None])
+        now, before = prices.get(e["g"], {}).get(e["p"], {}).get(e["v"], [None, None])[:2]
         if now is None:  # no price today: remember what was sent
             met += [t for t in old["targets"] if t.startswith(key + "|")]
             continue
