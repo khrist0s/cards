@@ -420,6 +420,7 @@ function openEdit(e, id = null) {
   $("eprint").replaceChildren(...prints.map(p => new Option(p, p))); $("eprint").value = e.v;
   $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? ""; $("ehi").value = e.hi ?? ""; $("elo").value = e.lo ?? "";
   $("edel").hidden = !id; $("esave").textContent = id ? "Save" : e.q ? "Add to inventory" : "Watch this";
+  editing.typed = typed(); $("eback").textContent = "← Back";
   $("edit").showModal(); editPrice();
 }
 function editPrice() {
@@ -451,6 +452,12 @@ async function drawPast() {
 }
 $("eprint").onchange = editPrice;
 $("ecancel").onclick = () => $("edit").close();
+const typed = () => [...$("editform").elements].filter(x => x.matches("input,select")).map(x => x.value).join("|");
+$("eback").onclick = () => { // asks once before throwing away changes
+  if (typed() === editing.typed || editing.asked) return $("edit").close();
+  editing.asked = true; $("eback").textContent = "Leave without saving?";
+};
+$("editform").oninput = () => { editing.asked = false; $("eback").textContent = "← Back"; };
 $("editform").onsubmit = ev => {
   ev.preventDefault();
   const { e, id } = editing, now = Date.now(), before = structuredClone(state.entries);

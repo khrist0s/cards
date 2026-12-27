@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <section id="open">
@@ -141,6 +141,7 @@
 
 <dialog id="edit">
   <form id="editform">
+    <div class="stay"><button id="eback" class="plain" type="button">← Back</button></div>
     <div class="pick"><img id="eimg" alt="" width="120" height="168"><div><h2 id="ename"></h2><p id="eset"></p><p id="eprice"></p><a id="elink" target="_blank" rel="noopener">View on TCGplayer</a></div></div>
     <div id="past" hidden>
       <div class="ends"><p>Highest <b id="ehigh"></b><span id="ehighd"></span></p><p>Lowest <b id="elow"></b><span id="elowd"></span></p></div>
@@ -162,11 +163,12 @@
   </form>
 </dialog>
 <dialog id="viewer" aria-label="Item picture">
+  <div class="stay"><button id="vclose" class="plain" type="button">← Back</button></div>
   <img id="vimg" alt="">
   <p id="vname"></p><p id="vprice"></p><p id="vmore"></p>
-  <div class="row"><button id="vprev" class="plain" type="button" aria-label="Previous">←</button><button id="vclose" type="button">Close</button><button id="vnext" class="plain" type="button" aria-label="Next">→</button></div>
+  <div class="row"><button id="vprev" class="plain" type="button" aria-label="Previous">←</button><button id="vnext" class="plain" type="button" aria-label="Next">→</button></div>
 </dialog>
 <div id="toast" role="status" hidden><span></span> <button type="button">Undo</button></div>
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
