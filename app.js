@@ -264,8 +264,46 @@ function drawFind() {
   }));
   $("more2").hidden = list.length <= shown.find;
 }
+/* ---------- gallery: for looking only, nothing here can change the collection ---------- */
+let gkind = "", gshown = [], gat = 0;
+function photo(img, pid, size) { // the big picture, or the small one if there isn't a big one
+  img.onerror = () => { img.onerror = null; img.src = picture(pid); };
+  img.src = picture(pid).replace("_200w", size);
+}
+const worthNow = e => priceOf(e) == null ? "No price" : money(priceOf(e));
+function drawGallery() {
+  if (page() !== "gallery") return;
+  const kinds = [["", "All"], ...chartKeys().map(k => [`${k.game}|${k.kind}`, k.title])], keyFor = e => `${e.g}|${kindOf(e)}`, all = mine().filter(e => e.q);
+  $("gkinds").replaceChildren(...kinds.filter(([k]) => !k || all.some(e => keyFor(e) === k)).map(([k, name]) => {
+    const b = el("button", "", name); b.type = "button"; b.setAttribute("aria-pressed", k === gkind); b.onclick = () => { gkind = k; drawGallery(); }; return b;
+  }));
+  gshown = all.filter(e => !gkind || keyFor(e) === gkind).sort((a, b) => (priceOf(b) ?? -1) - (priceOf(a) ?? -1));
+  $("gitems").replaceChildren(...gshown.map((e, i) => {
+    const b = el("button"), img = el("img"); b.type = "button"; b.onclick = () => { gat = i; $("viewer").showModal(); drawViewer(); };
+    img.loading = "lazy"; img.alt = ""; photo(img, e.p, "_400w");
+    b.append(img, el("b", "", e.n), el("span", "", worthNow(e) + (e.q > 1 ? ` × ${e.q}` : ""))); return b;
+  }));
+  if (!gshown.length) $("gitems").replaceChildren(el("p", "", loaded ? "Nothing here yet." : "Loading…"));
+}
+function drawViewer() {
+  const e = gshown[gat];
+  photo($("vimg"), e.p, "_in_1000x1000"); $("vname").textContent = e.n; $("vprice").textContent = worthNow(e);
+  $("vmore").textContent = [e.s, e.no, e.c, e.q > 1 && `${e.q} copies`].filter(Boolean).join(" · ");
+  $("vprev").disabled = !gat; $("vnext").disabled = gat === gshown.length - 1;
+}
+const turnTo = by => { if (gshown[gat + by]) { gat += by; drawViewer(); } };
+$("vprev").onclick = () => turnTo(-1);
+$("vnext").onclick = () => turnTo(1);
+$("vclose").onclick = () => $("viewer").close();
+$("viewer").onclick = ev => { if (ev.target === $("viewer")) $("viewer").close(); };
+$("viewer").onkeydown = ev => { if (ev.key === "ArrowLeft") turnTo(-1); if (ev.key === "ArrowRight") turnTo(1); };
+let swipe = 0;
+$("vimg").ontouchstart = ev => swipe = ev.touches[0].clientX;
+$("vimg").ontouchend = ev => { const by = ev.changedTouches[0].clientX - swipe; if (Math.abs(by) > 50) turnTo(by < 0 ? 1 : -1); };
+
 function draw() {
   drawHeader();
+  if (!$("viewer").open) drawGallery();
   for (const s of ["collection", "add", "settings"]) $(s).hidden = s !== view;
   document.querySelectorAll("nav button").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (view === "collection") drawMine();
@@ -463,16 +501,16 @@ $("file").onchange = async () => {
   $("file").value = "";
 };
 
-/* ---------- pages: opening page, then #portfolio (charts), then #cards (collection), so Back steps through them ---------- */
-const page = () => ({ "#portfolio": "welcome", "#cards": "cards" })[location.hash] || "open";
+/* ---------- pages: opening page, then #portfolio (charts), then #cards (collection) or #gallery (pictures only) ---------- */
+const page = () => ({ "#portfolio": "welcome", "#cards": "cards", "#gallery": "gallery" })[location.hash] || "open";
 function showPage() {
   const now = page(), over = now !== "cards";
-  for (const id of ["open", "welcome"]) $(id).hidden = id !== now;
+  for (const id of ["open", "welcome", "gallery"]) $(id).hidden = id !== now;
   document.body.classList.toggle("over", over);
   document.querySelector("header").inert = document.querySelector("main").inert = over;
   if (over) $(now).scrollTop = 0; else scrollTo(0, 0);
-  if (over && $("edit").open) $("edit").close();
-  drawChart(); drawWelcomeChart();
+  for (const id of ["edit", "viewer"]) if ($(id).open) $(id).close();
+  drawChart(); drawWelcomeChart(); drawGallery();
 }
 addEventListener("hashchange", showPage);
 
