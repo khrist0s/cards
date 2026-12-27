@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 <section id="open">
@@ -87,7 +87,7 @@
     <div class="bar">
       <input id="filter" type="search" placeholder="Search inventory" aria-label="Search inventory">
       <select id="game" aria-label="Game"></select>
-      <select id="kind" aria-label="Type"><option value="">All types</option><option value="card">Cards</option><option value="sealed">Sealed</option><option value="graded">Graded</option></select>
+      <select id="kind" aria-label="Type"><option value="">All types</option><option value="card">Cards</option><option value="sealed">Sealed</option></select>
       <select id="sort" aria-label="Sort by">
         <option value="value">Highest value</option>
         <option value="up">Biggest gain today</option>
@@ -152,19 +152,8 @@
       <label>Quantity <input id="eqty" type="number" inputmode="numeric" min="0" max="9999" step="1" required></label>
     </div>
     <p class="hint">Use quantity 0 to watch a card you don't own.</p>
-    <div id="grading" hidden>
-      <div class="three">
-        <label>Company <select id="gcomp"><option>PSA</option><option>BGS</option><option>CGC</option><option>SGC</option><option>TAG</option><option>Other</option></select></label>
-        <label>Grade <select id="ggrade"></select></label>
-        <label>Cert number <input id="gcert" inputmode="numeric" maxlength="20" pattern="[A-Za-z0-9\-]*" autocomplete="off" placeholder="Optional"></label>
-      </div>
-      <label>Worth now, each <input id="gworth" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$"></label>
-      <p class="hint" id="gset"></p>
-      <p class="hint" id="gcopy" role="status" hidden></p>
-      <p class="links"><b>Look up its value:</b><a id="gsales" target="_blank" rel="noopener">eBay sold</a><a id="gladder" href="https://cardladder.com/ladder" target="_blank" rel="noopener">Card Ladder</a><a id="galt" href="https://alt.xyz" target="_blank" rel="noopener">Alt</a><a id="gcheck" target="_blank" rel="noopener">Check cert with PSA</a></p>
-    </div>
     <label>Paid for each, optional <input id="epaid" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$"></label>
-    <div class="two even" id="ealerts">
+    <div class="two even">
       <label>Alert if it rises to <input id="ehi" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="$"></label>
       <label>Alert if it drops to <input id="elo" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="$"></label>
     </div>
@@ -177,6 +166,6 @@
   <div class="row"><button id="vprev" class="plain" type="button" aria-label="Previous">←</button><button id="vclose" type="button">Close</button><button id="vnext" class="plain" type="button" aria-label="Next">→</button></div>
 </dialog>
 <div id="toast" role="status" hidden><span></span> <button type="button">Undo</button></div>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

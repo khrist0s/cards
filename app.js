@@ -10,7 +10,6 @@ const store = {
 // entries: id -> {g game, p product id, n name, no number, s set, v printing, c condition, q quantity, paid, hi/lo alert prices, a added, u updated}
 //          quantity 0 is a card being watched, not owned
 //          a removed card is {d: 1, u}, so that the removal syncs too
-//          graded cards also have {gc company, gr grade, ce cert, gv your value, gh: day -> value you set}
 // history: day -> total value
 // rules: {pct: alert on moves this big, u}
 let state = store.get("state", { entries: {}, history: {} });
@@ -54,19 +53,15 @@ async function refresh() { // the app can stay open in the background for days
 }
 const notice = t => { for (const id of ["notice", "wnotice"]) { $(id).textContent = t; $(id).hidden = !t; } };
 const cardOf = e => catalog[e.g]?.byId.get(e.p);
-const isGraded = e => e.c === "Graded"; // market prices are for ungraded cards, so graded ones use your own value
-const marketOf = e => cardOf(e)?.prices[e.v]?.[0] ?? null;
-const priceOf = e => isGraded(e) ? e.gv ?? null : marketOf(e);
-const beforeOf = e => isGraded(e) ? null : cardOf(e)?.prices[e.v]?.[1] ?? null;
-const endsOf = e => { if (isGraded(e)) return null; const p = cardOf(e)?.prices[e.v]; return p?.[2] != null ? { hi: p[2], lo: p[3] } : null; };
+const priceOf = e => cardOf(e)?.prices[e.v]?.[0] ?? null;
+const beforeOf = e => cardOf(e)?.prices[e.v]?.[1] ?? null;
+const endsOf = e => { const p = cardOf(e)?.prices[e.v]; return p?.[2] != null ? { hi: p[2], lo: p[3] } : null; };
 const moveOf = e => { const p = priceOf(e), b = beforeOf(e); return p == null || b == null ? 0 : p - b; };
-const kindOf = e => isGraded(e) ? "graded" : e.c === "Sealed" ? "sealed" : "card";
-const stateOf = e => isGraded(e) && e.gr ? `${e.gc === "Other" ? "Graded" : e.gc} ${e.gr}` : e.c;
-const localDay = (t = new Date()) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+const kindOf = e => e.c === "Sealed" ? "sealed" : "card";
 const wasMove = e => { const p = priceOf(e), b = beforeOf(e), pct = state.rules?.pct; return pct && p != null && b && Math.abs(p - b) >= 1 && Math.abs(p - b) / b * 100 >= pct; };
 function alertsOf(e) { // keep in step with check_alerts.py
   const p = priceOf(e), out = [];
-  if (p == null || isGraded(e)) return out;
+  if (p == null) return out;
   if (e.hi != null && p >= e.hi) out.push(`Reached your ${money(e.hi)} alert`);
   if (e.lo != null && p <= e.lo) out.push(`Dropped to your ${money(e.lo)} alert`);
   if (wasMove(e)) out.push(`${p > beforeOf(e) ? "Up" : "Down"} ${Math.round(Math.abs(p - beforeOf(e)) / beforeOf(e) * 100)}% since the last update`);
@@ -93,7 +88,7 @@ const signed = n => (n > 0 ? "▲\u00a0" : "▼\u00a0") + money(Math.abs(n));
 function drawHeader() {
   const all = mine();
   let total = 0, move = 0, paid = 0, paidWorth = 0, none = 0;
-  const kinds = { card: { n: 0, worth: 0 }, sealed: { n: 0, worth: 0 }, graded: { n: 0, worth: 0 } };
+  const kinds = { card: { n: 0, worth: 0 }, sealed: { n: 0, worth: 0 } };
   for (const e of all) {
     const p = priceOf(e), kind = kinds[kindOf(e)]; kind.n += e.q;
     if (p == null) { none += e.q; continue; }
@@ -101,10 +96,10 @@ function drawHeader() {
     if (e.paid != null) { paid += e.paid * e.q; paidWorth += p * e.q; }
   }
   $("total").textContent = loaded ? money(total) : "…";
-  const several = loaded && Object.values(kinds).filter(k => k.n).length > 1, worth = k => several ? ` (${money(k.worth)})` : "";
+  const both = loaded && kinds.card.n && kinds.sealed.n, worth = k => both ? ` (${money(k.worth)})` : "";
   const bits = [];
-  if (kinds.card.n || !kinds.sealed.n && !kinds.graded.n) bits.push(`${kinds.card.n} card${kinds.card.n === 1 ? "" : "s"}${worth(kinds.card)}`);
-  for (const k of ["sealed", "graded"]) if (kinds[k].n) bits.push(`${kinds[k].n} ${k}${worth(kinds[k])}`);
+  if (kinds.card.n || !kinds.sealed.n) bits.push(`${kinds.card.n} card${kinds.card.n === 1 ? "" : "s"}${worth(kinds.card)}`);
+  if (kinds.sealed.n) bits.push(`${kinds.sealed.n} sealed${worth(kinds.sealed)}`);
   if (loaded) {
     if (Math.abs(move) >= .005) bits.push(`${signed(move)} since the last update`);
     if (paid) bits.push(Math.abs(paidWorth - paid) < .005 ? "even with what you paid" : `${signed(paidWorth - paid)} vs. what you paid`);
@@ -125,18 +120,17 @@ function drawChart() {
     make("text", { x: 0, y: 92 }, `${day(pts[0][0])}, ${money(v[0])}`), make("text", { x: w, y: 92, "text-anchor": "end" }, day(pts.at(-1)[0])));
 }
 function boughtAndNow(game, kind) { // only what has both a price paid and a market price, so the two can be compared
-  const r = { paid: 0, worth: 0, n: 0, skipped: 0, unpaid: 0, all: 0, count: 0 };
+  const r = { paid: 0, worth: 0, n: 0, skipped: 0, unpaid: 0, all: 0 };
   for (const e of mine()) {
     if (!e.q || e.g !== game || kindOf(e) !== kind) continue;
     const p = priceOf(e); r.all += (p ?? 0) * e.q;
-    r.count += e.q;
     if (e.paid == null) r.unpaid += e.q;
     if (e.paid == null || p == null) { r.skipped += e.q; continue; }
     r.n += e.q; r.paid += e.paid * e.q; r.worth += p * e.q;
   }
   return r;
 }
-const chartKeys = () => [...games].reverse().flatMap(g => [["sealed", "sealed"], ["card", "single cards"], ["graded", "graded"]].filter(([kind]) => kind !== "graded" || mine().some(e => e.q && e.g === g.id && isGraded(e))).map(([kind, label]) => ({ game: g.id, kind, title: `${g.name} ${label}` })));
+const chartKeys = () => [...games].reverse().flatMap(g => [["sealed", "sealed"], ["card", "single cards"]].map(([kind, label]) => ({ game: g.id, kind, title: `${g.name} ${label}` })));
 function drawStats() {
   if (!loaded) return;
   let change = 0, was = 0, worth = 0, invested = 0, paidFor = 0, count = 0, a = 0, b = 0;
@@ -165,14 +159,12 @@ const loadPast = e => { // the small history file that holds this item
 };
 // What the items owned now were worth on each day: {points: [[day, dollars]], held: items with no price yet when the graph starts}
 async function pastWorth(items) {
-  const graded = isGraded(items[0]), sums = {}, today = graded ? localDay() : priced.slice(0, 10);
-  const files = graded ? [{ dates: [...new Set([...items.flatMap(e => Object.keys(e.gh || {})), today])].sort() }] : await Promise.all(items.map(loadPast));
-  const start = new Date(Date.parse(today) - RANGES[range][0] * 864e5).toISOString().slice(0, 10);
+  const files = await Promise.all(items.map(loadPast)), sums = {};
+  const today = priced.slice(0, 10), start = new Date(Date.parse(today) - RANGES[range][0] * 864e5).toISOString().slice(0, 10);
   const days = files[0].dates.filter(d => d >= start && d <= today);
   let held = 0;
   items.forEach((e, i) => {
-    const row = graded ? [] : files[i].items[`${e.p}|${e.v}`]?.[1] ?? [], price = graded ? { ...e.gh } : Object.fromEntries(files[i].dates.map((d, n) => [d, row[n]]).filter(p => p[1] != null));
-    if (graded) for (const d in price) price[d] *= 100;
+    const row = files[i].items[`${e.p}|${e.v}`]?.[1] ?? [], price = Object.fromEntries(files[i].dates.map((d, n) => [d, row[n]]).filter(p => p[1] != null));
     const known = Object.keys(price).sort(), now = priceOf(e) * 100;
     let last = price[known.filter(d => d <= days[0]).at(-1)];
     if (last == null) { held += e.q; last = known.length ? price[known[0]] : now; } // not out yet: held at its first price, so its release isn't mistaken for a gain
@@ -184,12 +176,10 @@ function drawWelcomeChart() {
   drawStats();
   const list = chartKeys(), holder = $("charts");
   for (const b of $("range").children) b.setAttribute("aria-pressed", b.textContent === range);
-  const names = list.map(c => c.title).join();
-  if (holder.dataset.names !== names) holder.replaceChildren(...list.map(c => {
+  if (holder.children.length !== list.length) holder.replaceChildren(...list.map(c => {
     const box = el("section"), svg = make("svg", { role: "img", "aria-label": `${c.title}, value over time` });
     box.append(el("h2", "", c.title), el("p", "now"), el("p", "gain"), svg, el("p", "span"), el("p", "move"), el("p", "note")); return box;
   }));
-  holder.dataset.names = names;
   if (loaded) [...holder.children].forEach((box, i) => drawGroup(box, list[i]));
 }
 async function drawGroup(box, { game, kind }) {
@@ -200,7 +190,7 @@ async function drawGroup(box, { game, kind }) {
   gain.textContent = r.n ? `${Math.abs(diff) < .005 ? "Even with" : signed(diff) + (r.paid ? ` (${Math.round(Math.abs(diff) / r.paid * 100)}%)` : "") + " vs."} what you paid` : "";
   const items = mine().filter(e => e.q && e.g === game && kindOf(e) === kind && priceOf(e) != null);
   svg.toggleAttribute("hidden", !items.length);
-  if (!items.length) { ends.replaceChildren(); move.textContent = ""; note.textContent = r.count ? "Open an item and enter what it's worth now." : "Nothing here yet."; return; }
+  if (!items.length) { ends.replaceChildren(); move.textContent = ""; note.textContent = "Nothing here yet."; return; }
   if (!svg.clientWidth) return;
   let past;
   try { past = await pastWorth(items); } catch { if (box.turn === turn) note.textContent = "The price history couldn't be loaded. Check your connection."; return; }
@@ -208,9 +198,9 @@ async function drawGroup(box, { game, kind }) {
   const { points, held } = past, paid = r.n && !r.skipped ? r.paid : null; // the bought-in line only fits when every item has a price paid
   const notes = [];
   if (r.unpaid) notes.push(`Add what you paid for ${r.unpaid} more to see your bought in @ line.`);
-  if (held && kind !== "graded") notes.push(`${held} ${held === 1 ? "item is" : "items are"} newer than this graph, so ${held === 1 ? "it counts" : "they count"} at the first known price until release.`);
+  if (held) notes.push(`${held} ${held === 1 ? "item is" : "items are"} newer than this graph, so ${held === 1 ? "it counts" : "they count"} at the first known price until release.`);
   note.textContent = notes.join(" ");
-  if (points.length < 2) { svg.replaceChildren(); svg.toggleAttribute("hidden", true); ends.replaceChildren(); move.className = "move"; move.textContent = kind === "graded" ? "The graph grows each time you update a value." : "Not enough price history yet."; return; }
+  if (points.length < 2) { svg.replaceChildren(); ends.replaceChildren(); move.textContent = "Not enough price history yet."; return; }
   const v = points.map(p => p[1]), t = points.map(p => Date.parse(p[0])), change = v.at(-1) - v[0], down = change < -.005;
   const w = svg.clientWidth, H = svg.clientHeight, all = paid == null ? v : [...v, paid], lo = Math.min(...all), hi = Math.max(...all), bottom = H - 8;
   const x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * (w - 6), y = n => hi === lo ? H / 2 : bottom - (n - lo) / (hi - lo) * (bottom - 16);
@@ -220,7 +210,7 @@ async function drawGroup(box, { game, kind }) {
   svg.replaceChildren(make("path", { class: "fill", d: `${line}L${x(v.length - 1)} ${H}L0 ${H}Z` }), mark, make("path", { class: "line", d: line }), dot);
   if (paid != null) svg.append(make("path", { class: "paid", d: `M0 ${y(paid)}H${w}` }), make("text", { x: 0, y: y(paid) - 6 }, `Bought in @ ${money(paid)}`));
   const rest = () => {
-    ends.replaceChildren(el("span", "", `${day(points[0][0], "numeric")}: ${money(v[0])}`), el("span", "", `${kind === "graded" ? "Your value" : "Market price"} ${money(v.at(-1))}`));
+    ends.replaceChildren(el("span", "", `${day(points[0][0], "numeric")}: ${money(v[0])}`), el("span", "", `Market price ${money(v.at(-1))}`));
     mark.setAttribute("d", ""); dot.setAttribute("cx", x(v.length - 1)); dot.setAttribute("cy", y(v.at(-1)));
   };
   svg.onpointermove = svg.onpointerdown = ev => { // slide along the graph to read any day
@@ -243,12 +233,10 @@ function drawAlerts() {
     b.append(el("b", "", `${e.n}, ${money(priceOf(e))}`), el("span", "", text)); return b;
   }));
 }
-const setOn = e => Object.keys(e.gh || {}).sort().at(-1);
-const gradedNote = e => { const d = setOn(e); return d && `Value set ${day(d, "numeric")}${Date.now() - Date.parse(d) > 90 * 864e5 ? ", time for a new look" : ""}`; };
 function drawMine() {
   drawAlerts();
   const q = $("filter").value.trim(), g = $("game").value, k = $("kind").value, all = mine();
-  const list = all.filter(e => (!g || e.g === g) && (!k || kindOf(e) === k) && matches(`${e.n} ${e.no} ${e.s} ${e.v} ${e.c} ${stateOf(e)} ${e.ce || ""}`.toLowerCase(), q));
+  const list = all.filter(e => (!g || e.g === g) && (!k || kindOf(e) === k) && matches(`${e.n} ${e.no} ${e.s} ${e.v} ${e.c}`.toLowerCase(), q));
   const worth = e => (priceOf(e) ?? -1) * e.q, by = {
     value: (a, b) => worth(b) - worth(a), up: (a, b) => moveOf(b) * b.q - moveOf(a) * a.q, down: (a, b) => moveOf(a) * a.q - moveOf(b) * b.q,
     recent: (a, b) => b.a - a.a, name: (a, b) => a.n.localeCompare(b.n)
@@ -261,10 +249,10 @@ function drawMine() {
     box.replaceChildren(d);
   } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
     const p = priceOf(e);
-    return tile(e.p, e.n, [[e.s, e.no].filter(Boolean).join(" · "), `${e.v}, ${stateOf(e)}`, isGraded(e) && gradedNote(e), e.q > 1 && `${e.q} copies${p == null ? "" : `, ${money(p)} each`}`, !e.q && "Watching",
+    return tile(e.p, e.n, [[e.s, e.no].filter(Boolean).join(" · "), `${e.v}, ${e.c}`, e.q > 1 && `${e.q} copies${p == null ? "" : `, ${money(p)} each`}`, !e.q && "Watching",
       endsOf(e) && `High ${money(endsOf(e).hi)}`, endsOf(e) && `Low ${money(endsOf(e).lo)}`,
       (e.hi != null || e.lo != null) && `Alert at ${[e.hi, e.lo].filter(x => x != null).map(money).join(" or ")}`],
-      p == null ? (isGraded(e) ? "Add value" : loaded ? "No price" : "…") : money(p * (e.q || 1)), Math.round(moveOf(e) * (e.q || 1) * 100) / 100, () => openEdit(e, e.id));
+      p == null ? (loaded ? "No price" : "…") : money(p * (e.q || 1)), Math.round(moveOf(e) * (e.q || 1) * 100) / 100, () => openEdit(e, e.id));
   }));
   $("more1").hidden = list.length <= shown.mine;
 }
@@ -300,7 +288,7 @@ function photo(img, pid, size) { // the big picture, or the small one if there i
   img.onerror = () => { img.onerror = null; img.src = picture(pid); };
   img.src = picture(pid).replace("_200w", size);
 }
-const worthNow = e => priceOf(e) == null ? (isGraded(e) ? "No value yet" : "No price") : money(priceOf(e));
+const worthNow = e => priceOf(e) == null ? "No price" : money(priceOf(e));
 function drawGallery() {
   if (page() !== "gallery") return;
   const kinds = [["", "All"], ...chartKeys().map(k => [`${k.game}|${k.kind}`, k.title])], keyFor = e => `${e.g}|${kindOf(e)}`, all = mine().filter(e => e.q);
@@ -311,7 +299,6 @@ function drawGallery() {
   $("gitems").replaceChildren(...gshown.map((e, i) => {
     const b = el("button"), img = el("img"); b.type = "button"; b.onclick = () => { gat = i; $("viewer").showModal(); drawViewer(); };
     img.loading = "lazy"; img.alt = ""; photo(img, e.p, "_400w");
-    if (isGraded(e)) b.append(el("i", "badge", stateOf(e)));
     b.append(img, el("b", "", e.n), el("span", "", worthNow(e) + (e.q > 1 ? ` × ${e.q}` : ""))); return b;
   }));
   if (!gshown.length) $("gitems").replaceChildren(el("p", "", loaded ? "Nothing here yet." : "Loading…"));
@@ -319,7 +306,7 @@ function drawGallery() {
 function drawViewer() {
   const e = gshown[gat];
   photo($("vimg"), e.p, "_in_1000x1000"); $("vname").textContent = e.n; $("vprice").textContent = worthNow(e);
-  $("vmore").textContent = [e.s, e.no, stateOf(e), e.q > 1 && `${e.q} copies`].filter(Boolean).join(" · ");
+  $("vmore").textContent = [e.s, e.no, e.c, e.q > 1 && `${e.q} copies`].filter(Boolean).join(" · ");
   $("vprev").disabled = !gat; $("vnext").disabled = gat === gshown.length - 1;
 }
 const turnTo = by => { if (gshown[gat + by]) { gat += by; drawViewer(); } };
@@ -371,7 +358,7 @@ function draw() {
   if (view === "collection") drawMine();
   if (view === "add") drawFind();
   $("pct").value = state.rules?.pct || 0;
-  $("about").textContent = `These are TCGplayer market prices, copied once a day by TCGCSV${priced ? ` and last updated ${priced.slice(0, 10)}` : ""}. They don't change with condition. Graded cards use the value you enter instead.`;
+  $("about").textContent = `These are TCGplayer market prices, copied once a day by TCGCSV${priced ? ` and last updated ${priced.slice(0, 10)}` : ""}. They don't change with the condition or grade you choose.`;
 }
 function go(v) { view = v; draw(); scrollTo(0, 0); if (v === "add") $("find").focus(); }
 
@@ -387,8 +374,7 @@ function recordValue() {
   if (!/^\d{4}-\d\d-\d\d$/.test(today)) return;
   state.history[today] = total;
 }
-const keyOf = e => [e.g, e.p, e.v, e.c, ...(isGraded(e) ? [e.gc, e.gr, e.ce] : [])].join("|"); // each grade and cert is its own item
-$("ggrade").replaceChildren(...["10 Black Label", "10 Pristine", ...Array.from({ length: 19 }, (_, i) => String(10 - i / 2)), "Authentic"].map(x => new Option(x, x)));
+const keyOf = e => [e.g, e.p, e.v, e.c].join("|");
 function openEdit(e, id = null) {
   editing = { e, id };
   const c = cardOf(e), prints = [...new Set([e.v, ...Object.keys(c?.prices || {})])];
@@ -397,30 +383,14 @@ function openEdit(e, id = null) {
   $("elink").href = `https://www.tcgplayer.com/product/${Number(e.p)}`;
   $("eprint").replaceChildren(...prints.map(p => new Option(p, p))); $("eprint").value = e.v;
   $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? ""; $("ehi").value = e.hi ?? ""; $("elo").value = e.lo ?? "";
-  $("gcomp").value = e.gc || "PSA"; $("ggrade").value = e.gr || "10"; $("gcert").value = e.ce || ""; $("gworth").value = e.gv ?? "";
-  $("gset").textContent = isGraded(e) && setOn(e) ? `Last updated ${day(setOn(e), "numeric")}.` : "Market prices are for ungraded cards, so graded ones use the value you enter.";
   $("edel").hidden = !id; $("esave").textContent = id ? "Save" : e.q ? "Add to inventory" : "Watch this";
   $("edit").showModal(); editPrice();
 }
 function editPrice() {
-  const p = marketOf({ ...editing.e, v: $("eprint").value }), graded = $("econd").value === "Graded";
-  $("eprice").textContent = p == null ? "No market price" : `${graded ? "Ungraded market" : "Market"} price ${money(p)}`;
-  $("grading").hidden = !graded; $("ealerts").hidden = graded;
-  gradingLinks();
+  const p = priceOf({ ...editing.e, v: $("eprint").value });
+  $("eprice").textContent = p == null ? "No market price" : `Market price ${money(p)}`;
   drawPast();
 }
-function gradingLinks() {
-  const e = editing.e, who = $("gcomp").value, cert = $("gcert").value.trim();
-  const name = e.n.replace(/\(.*?\)/g, "").replace(e.no || "\0", "").replace(/\s-\s*$|\s-\s(?=\s)/g, " "); // many names already hold the number
-  const words = [name, e.no, who === "Other" ? "graded" : who, $("ggrade").value].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-  // Card Ladder and Alt have no link to a search, so copy what to paste there
-  const copy = text => () => navigator.clipboard?.writeText(text).then(() => { $("gcopy").hidden = false; $("gcopy").textContent = `Copied "${text}". Paste it in their search box.`; }, () => { });
-  $("gladder").onclick = copy(words); $("galt").onclick = copy(cert && ["PSA", "BGS"].includes(who) ? cert : words); $("gcopy").hidden = true;
-  $("gsales").href = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(words)}&LH_Sold=1&LH_Complete=1`;
-  $("gcheck").hidden = who !== "PSA" || !/^\d+$/.test(cert); $("gcheck").href = `https://www.psacard.com/cert/${encodeURIComponent(cert)}`;
-}
-$("econd").onchange = editPrice;
-$("gcomp").onchange = $("ggrade").onchange = $("gcert").oninput = gradingLinks;
 async function drawPast() {
   const now = editing, e = { ...now.e, v: $("eprint").value }, box = $("past");
   box.hidden = true;
@@ -435,7 +405,7 @@ async function drawPast() {
   pts.sort((a, b) => a[0] < b[0] ? -1 : 1);
   $("ehigh").textContent = money(hi / 100); $("ehighd").textContent = full(hiDay);
   $("elow").textContent = money(lo / 100); $("elowd").textContent = full(loDay);
-  const p = marketOf(e), at = p == null || hi === lo ? null : Math.round((p * 100 - lo) / (hi - lo) * 100);
+  const p = priceOf(e), at = p == null || hi === lo ? null : Math.round((p * 100 - lo) / (hi - lo) * 100);
   $("enow").textContent = `Since ${full(pts[0][0])}.` + (at == null ? "" : at >= 100 ? " It's at its high now." : at <= 0 ? " It's at its low now." : ` Now ${Math.round((1 - p * 100 / hi) * 100)}% below its high.`);
   const svg = $("epast"); svg.toggleAttribute("hidden", pts.length < 2);
   if (pts.length < 2) return;
@@ -452,16 +422,11 @@ $("editform").onsubmit = ev => {
   const { e, id } = editing, now = Date.now(), before = structuredClone(state.entries);
   const num = id => $(id).value === "" ? null : Number($(id).value), paid = num("epaid");
   const next = { g: e.g, p: e.p, n: e.n, no: e.no, s: e.s, v: $("eprint").value, c: $("econd").value, q: Number($("eqty").value), paid, hi: num("ehi"), lo: num("elo"), a: e.a || now, u: now };
-  if (isGraded(next)) {
-    Object.assign(next, { gc: $("gcomp").value, gr: $("ggrade").value, ce: $("gcert").value.trim(), gv: num("gworth"), gh: { ...e.gh }, hi: null, lo: null });
-    if (next.gv != null && next.gv !== e.gv) next.gh[localDay()] = next.gv;
-  }
   const key = keyOf(next), same = state.entries[key];
   if (key !== id && same && !same.d) { // already have this exact card: combine
     if (same.paid != null && paid != null && same.q + next.q) next.paid = Math.round((same.paid * same.q + paid * next.q) / (same.q + next.q) * 100) / 100;
     else next.paid = same.paid ?? paid;
     next.q += same.q; next.a = same.a; next.hi ??= same.hi ?? null; next.lo ??= same.lo ?? null;
-    if (isGraded(next)) { next.gv ??= same.gv ?? null; next.gh = { ...same.gh, ...next.gh }; }
   }
   if (id && id !== key) state.entries[id] = { d: 1, u: now };
   state.entries[key] = next;
@@ -571,8 +536,8 @@ function download(name, type, text) {
 $("json").onclick = () => download("card-collection-backup.json", "application/json", tidy(state));
 $("csv").onclick = () => {
   const cell = v => { v = String(v ?? ""); if (/^[=+\-@]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
-  const rows = mine().map(e => { const p = priceOf(e); return [games.find(g => g.id === e.g)?.name || e.g, e.n, e.no, e.s, e.v, e.c, isGraded(e) ? stateOf(e) : "", e.ce, e.q, e.paid, p, p == null ? "" : (p * e.q).toFixed(2), e.hi, e.lo]; });
-  download("card-collection.csv", "text/csv", "\ufeff" + [["Game", "Name", "Number", "Set", "Printing", "Condition", "Grade", "Cert", "Quantity", "Paid each", "Price each", "Value", "Alert above", "Alert below"], ...rows].map(r => r.map(cell).join(",")).join("\r\n"));
+  const rows = mine().map(e => { const p = priceOf(e); return [games.find(g => g.id === e.g)?.name || e.g, e.n, e.no, e.s, e.v, e.c, e.q, e.paid, p, p == null ? "" : (p * e.q).toFixed(2), e.hi, e.lo]; });
+  download("card-collection.csv", "text/csv", "\ufeff" + [["Game", "Name", "Number", "Set", "Printing", "Condition", "Quantity", "Paid each", "Market price", "Value", "Alert above", "Alert below"], ...rows].map(r => r.map(cell).join(",")).join("\r\n"));
 };
 $("restore").onclick = () => $("file").click();
 $("file").onchange = async () => {

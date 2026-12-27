@@ -137,17 +137,9 @@ body.over{overflow:hidden}
 #slist .when{text-align:center}.when b{display:block;font-size:38px;line-height:1.1;color:var(--green);text-shadow:0 0 18px #00ff5a80}.when span{color:var(--soft)}
 #slist .pre{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;margin-top:8px}.pre b{color:var(--green)}
 
-/* graded cards */
-#grading{display:grid;gap:14px;border:1px solid var(--line);border-radius:10px;padding:14px}
-.three{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px;align-items:end}
-.links{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}
-#gitems button{position:relative}
-.badge{position:absolute;top:8px;left:8px;z-index:1;padding:3px 10px;border-radius:6px;background:var(--green);color:#02140a;font-style:normal;font-weight:800;font-size:14px;box-shadow:0 0 14px #00ff5a80}
-
 /* smaller screens */
 @media(max-width:700px){#stats{grid-template-columns:1fr;gap:20px}#stats dd:nth-child(2){font-size:34px}.ways .go{flex:1 1 100%;text-align:center}}
 @media(max-width:600px){
-.three{grid-template-columns:1fr 1fr}.three label:last-child{grid-column:1/-1}
 #slist article{grid-template-columns:64px 1fr}.when b{font-size:32px}#slist .pre{grid-template-columns:1fr auto}#slist .pre span{grid-column:1/-1}
 .grid{grid-template-columns:1fr;gap:0}
 .card{display:grid;grid-template-columns:64px 1fr auto;column-gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line);border-radius:0}
