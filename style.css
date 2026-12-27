@@ -61,3 +61,8 @@ dialog form{margin:0}
 .card b{margin:0;grid-column:2}.card span{grid-column:2}
 .card .price{grid-column:3;grid-row:1;text-align:end}.card .move{grid-column:3;grid-row:2;text-align:end}
 }
+.two.even{grid-template-columns:1fr 1fr;align-items:end}
+form .hint{margin:-8px 0 0}.gap{margin:12px 0 6px}
+#alerts{background:var(--panel);border-radius:10px;padding:16px;margin-bottom:20px}
+#hits button{display:flex;gap:4px 16px;justify-content:space-between;flex-wrap:wrap;width:100%;text-align:start;background:none;color:inherit;font-weight:400;padding:10px 0;border-radius:0}
+#hits button+button{border-top:1px solid var(--line)}

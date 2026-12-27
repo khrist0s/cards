@@ -7,9 +7,11 @@ const store = {
   set(k, v) { try { localStorage.setItem("cards." + k, JSON.stringify(v)); return true; } catch { return false; } }
 };
 
-// entries: id -> {g game, p product id, n name, no number, s set, v printing, c condition, q quantity, paid, a added, u updated}
+// entries: id -> {g game, p product id, n name, no number, s set, v printing, c condition, q quantity, paid, hi/lo alert prices, a added, u updated}
+//          quantity 0 is a card being watched, not owned
 //          a removed card is {d: 1, u}, so that the removal syncs too
 // history: day -> total value
+// rules: {pct: alert on moves this big, u}
 let state = store.get("state", { entries: {}, history: {} });
 let conf = store.get("sync", null);
 let games = [], catalog = {}, priced = "", loaded = false;
@@ -39,6 +41,15 @@ const cardOf = e => catalog[e.g]?.byId.get(e.p);
 const priceOf = e => cardOf(e)?.prices[e.v]?.[0] ?? null;
 const beforeOf = e => cardOf(e)?.prices[e.v]?.[1] ?? null;
 const moveOf = e => { const p = priceOf(e), b = beforeOf(e); return p == null || b == null ? 0 : p - b; };
+const wasMove = e => { const p = priceOf(e), b = beforeOf(e), pct = state.rules?.pct; return pct && p != null && b && Math.abs(p - b) >= 1 && Math.abs(p - b) / b * 100 >= pct; };
+function alertsOf(e) { // keep in step with check_alerts.py
+  const p = priceOf(e), out = [];
+  if (p == null) return out;
+  if (e.hi != null && p >= e.hi) out.push(`Reached your ${money(e.hi)} alert`);
+  if (e.lo != null && p <= e.lo) out.push(`Dropped to your ${money(e.lo)} alert`);
+  if (wasMove(e)) out.push(`${p > beforeOf(e) ? "Up" : "Down"} ${Math.round(Math.abs(p - beforeOf(e)) / beforeOf(e) * 100)}% since the last update`);
+  return out;
+}
 const mine = () => Object.entries(state.entries).filter(([, e]) => !e.d).map(([id, e]) => ({ id, ...e }));
 const picture = id => `https://tcgplayer-cdn.tcgplayer.com/product/${Number(id)}_200w.jpg`;
 
@@ -89,7 +100,16 @@ function drawChart() {
 }
 const matches = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.includes(w));
 
+function drawAlerts() {
+  const hit = mine().flatMap(e => alertsOf(e).map(text => ({ e, text })));
+  $("alerts").hidden = !hit.length;
+  $("hits").replaceChildren(...hit.map(({ e, text }) => {
+    const b = el("button"); b.type = "button"; b.onclick = () => openEdit(e, e.id);
+    b.append(el("b", "", `${e.n}, ${money(priceOf(e))}`), el("span", "", text)); return b;
+  }));
+}
 function drawMine() {
+  drawAlerts();
   const q = $("filter").value.trim(), g = $("game").value, all = mine();
   const list = all.filter(e => (!g || e.g === g) && matches(`${e.n} ${e.no} ${e.s} ${e.v} ${e.c}`.toLowerCase(), q));
   const worth = e => (priceOf(e) ?? -1) * e.q, by = {
@@ -104,8 +124,9 @@ function drawMine() {
     box.replaceChildren(d);
   } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
     const p = priceOf(e);
-    return tile(e.p, e.n, [[e.s, e.no].filter(Boolean).join(" · "), `${e.v}, ${e.c}`, e.q > 1 && `${e.q} copies${p == null ? "" : `, ${money(p)} each`}`],
-      p == null ? (loaded ? "No price" : "…") : money(p * e.q), Math.round(moveOf(e) * e.q * 100) / 100, () => openEdit(e, e.id));
+    return tile(e.p, e.n, [[e.s, e.no].filter(Boolean).join(" · "), `${e.v}, ${e.c}`, e.q > 1 && `${e.q} copies${p == null ? "" : `, ${money(p)} each`}`, !e.q && "Watching",
+      (e.hi != null || e.lo != null) && `Alert at ${[e.hi, e.lo].filter(x => x != null).map(money).join(" or ")}`],
+      p == null ? (loaded ? "No price" : "…") : money(p * (e.q || 1)), Math.round(moveOf(e) * (e.q || 1) * 100) / 100, () => openEdit(e, e.id));
   }));
   $("more1").hidden = list.length <= shown.mine;
 }
@@ -137,6 +158,7 @@ function draw() {
   document.querySelectorAll("nav button").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (view === "collection") drawMine();
   if (view === "add") drawFind();
+  $("pct").value = state.rules?.pct || 0;
   $("about").textContent = `These are TCGplayer market prices, copied once a day by TCGCSV${priced ? ` and last updated ${priced.slice(0, 10)}` : ""}. They don't change with the condition or grade you choose.`;
   return total;
 }
@@ -161,7 +183,7 @@ function openEdit(e, id = null) {
   $("eset").textContent = [e.s, e.no].filter(Boolean).join(" · ");
   $("elink").href = `https://www.tcgplayer.com/product/${Number(e.p)}`;
   $("eprint").replaceChildren(...prints.map(p => new Option(p, p))); $("eprint").value = e.v;
-  $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? "";
+  $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? ""; $("ehi").value = e.hi ?? ""; $("elo").value = e.lo ?? "";
   $("edel").hidden = !id; $("esave").textContent = id ? "Save" : "Add to collection";
   editPrice(); $("edit").showModal();
 }
@@ -174,13 +196,13 @@ $("ecancel").onclick = () => $("edit").close();
 $("editform").onsubmit = ev => {
   ev.preventDefault();
   const { e, id } = editing, now = Date.now(), before = structuredClone(state.entries);
-  const paid = $("epaid").value === "" ? null : Number($("epaid").value);
-  const next = { g: e.g, p: e.p, n: e.n, no: e.no, s: e.s, v: $("eprint").value, c: $("econd").value, q: Number($("eqty").value), paid, a: e.a || now, u: now };
+  const num = id => $(id).value === "" ? null : Number($(id).value), paid = num("epaid");
+  const next = { g: e.g, p: e.p, n: e.n, no: e.no, s: e.s, v: $("eprint").value, c: $("econd").value, q: Number($("eqty").value), paid, hi: num("ehi"), lo: num("elo"), a: e.a || now, u: now };
   const key = keyOf(next), same = state.entries[key];
   if (key !== id && same && !same.d) { // already have this exact card: combine
-    if (same.paid != null && paid != null) next.paid = Math.round((same.paid * same.q + paid * next.q) / (same.q + next.q) * 100) / 100;
+    if (same.paid != null && paid != null && same.q + next.q) next.paid = Math.round((same.paid * same.q + paid * next.q) / (same.q + next.q) * 100) / 100;
     else next.paid = same.paid ?? paid;
-    next.q += same.q; next.a = same.a;
+    next.q += same.q; next.a = same.a; next.hi ??= same.hi ?? null; next.lo ??= same.lo ?? null;
   }
   if (id && id !== key) state.entries[id] = { d: 1, u: now };
   state.entries[key] = next;
@@ -207,12 +229,13 @@ function toast(text, before) {
 /* ---------- sync through a private GitHub repository ---------- */
 const b64 = s => { let r = ""; for (const b of new TextEncoder().encode(s)) r += String.fromCharCode(b); return btoa(r); };
 const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0)));
-const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history) }, null, 1);
+const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history), rules: s.rules }, null, 1);
 const sorted = o => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1));
 function merge(a, b) { // the newest change to each card wins
   const entries = { ...a.entries };
   for (const [k, e] of Object.entries(b.entries || {})) if (!entries[k] || e.u > entries[k].u) entries[k] = e;
-  return { entries, history: { ...b.history, ...a.history } };
+  const rules = (b.rules?.u || 0) > (a.rules?.u || 0) ? b.rules : a.rules;
+  return { entries, history: { ...b.history, ...a.history }, rules };
 }
 async function github(method, body) {
   const res = await fetch(`https://api.github.com/repos/${conf.repo}/contents/collection.json`, {
@@ -271,6 +294,8 @@ $("disconnect").onclick = () => {
   $("token").value = ""; status("Sync off", "Disconnected. Your cards are still on this device.");
 };
 
+$("pct").onchange = () => { state.rules = { pct: Number($("pct").value), u: Date.now() }; commit(); };
+
 /* ---------- backup ---------- */
 function download(name, type, text) {
   const a = el("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
@@ -279,8 +304,8 @@ function download(name, type, text) {
 $("json").onclick = () => download("card-collection-backup.json", "application/json", tidy(state));
 $("csv").onclick = () => {
   const cell = v => { v = String(v ?? ""); if (/^[=+\-@]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; };
-  const rows = mine().map(e => { const p = priceOf(e); return [games.find(g => g.id === e.g)?.name || e.g, e.n, e.no, e.s, e.v, e.c, e.q, e.paid, p, p == null ? "" : (p * e.q).toFixed(2)]; });
-  download("card-collection.csv", "text/csv", "\ufeff" + [["Game", "Name", "Number", "Set", "Printing", "Condition", "Quantity", "Paid each", "Market price", "Value"], ...rows].map(r => r.map(cell).join(",")).join("\r\n"));
+  const rows = mine().map(e => { const p = priceOf(e); return [games.find(g => g.id === e.g)?.name || e.g, e.n, e.no, e.s, e.v, e.c, e.q, e.paid, p, p == null ? "" : (p * e.q).toFixed(2), e.hi, e.lo]; });
+  download("card-collection.csv", "text/csv", "\ufeff" + [["Game", "Name", "Number", "Set", "Printing", "Condition", "Quantity", "Paid each", "Market price", "Value", "Alert above", "Alert below"], ...rows].map(r => r.map(cell).join(",")).join("\r\n"));
 };
 $("restore").onclick = () => $("file").click();
 $("file").onchange = async () => {
@@ -290,6 +315,7 @@ $("file").onchange = async () => {
     const before = structuredClone(state.entries), now = Date.now();
     for (const [k, e] of Object.entries(d.entries)) if (!e.d) state.entries[k] = { ...e, u: now };
     state.history = { ...d.history, ...state.history };
+    if (d.rules) state.rules = { ...d.rules, u: now };
     commit(); toast("Backup restored", before);
   } catch { notice("That file isn't a backup from this app."); }
   $("file").value = "";
