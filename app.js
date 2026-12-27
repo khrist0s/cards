@@ -73,7 +73,6 @@ const picture = id => `https://tcgplayer-cdn.tcgplayer.com/product/${Number(id)}
 /* ---------- drawing ---------- */
 function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; }
 function make(tag, attrs, text) { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return e; }
-const path = pts => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
 const day = (d, year) => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year });
 function tile(pid, name, lines, price, move, onclick) {
   const b = el("button", "card"); b.type = "button"; b.onclick = onclick;
@@ -109,15 +108,69 @@ function drawHeader() {
   drawChart();
   drawWelcomeChart();
 }
-function drawChart() {
-  const pts = Object.entries(state.history).sort(([a], [b]) => a < b ? -1 : 1);
-  const svg = $("chart"); svg.toggleAttribute("hidden", pts.length < 2);
-  if (pts.length < 2) return;
-  const w = svg.clientWidth || 300, h = 70, v = pts.map(p => p[1]);
-  const t = pts.map(p => Date.parse(p[0])), lo = Math.min(...v), hi = Math.max(...v);
-  const x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * w, y = n => hi === lo ? h / 2 : 6 + (hi - n) / (hi - lo) * (h - 12);
-  svg.replaceChildren(make("path", { d: path(v.map((n, i) => [x(i), y(n)])) }),
-    make("text", { x: 0, y: 92 }, `${day(pts[0][0])}, ${money(v[0])}`), make("text", { x: w, y: 92, "text-anchor": "end" }, day(pts.at(-1)[0])));
+// The one graph used everywhere: green above the base line, red below it. points: [[day, dollars]]
+// base: {at: dollars, text}. slide(i) reports the day being pointed at, or null when it ends.
+let plots = 0;
+function plot(svg, points, base, slide) {
+  const w = svg.clientWidth, H = svg.clientHeight, id = svg.dataset.plot ??= ++plots;
+  const v = points.map(p => p[1]), t = points.map(p => Date.parse(p[0])), end = v.length - 1;
+  const top = 24, bottom = H - 42, lo = Math.min(...v, base.at), hi = Math.max(...v, base.at);
+  const x = i => 4 + (t[i] - t[0]) / (t[end] - t[0]) * (w - 14), y = n => hi === lo ? (top + bottom) / 2 : bottom - (n - lo) / (hi - lo) * (bottom - top);
+  const by = y(base.at), tone = n => n < base.at - .005 ? "down" : "up";
+  const line = v.map((n, i) => { // rounded steps that never swing past the real prices
+    if (!i) return `M${x(0)} ${y(n)}`;
+    const mid = (x(i - 1) + x(i)) / 2; return `C${mid} ${y(v[i - 1])} ${mid} ${y(n)} ${x(i)} ${y(n)}`;
+  }).join("");
+  const zone = (name, from, to, far) => {
+    const g = make("g", { class: name, "clip-path": `url(#c${id}${name})` }), clip = make("clipPath", { id: `c${id}${name}` });
+    clip.append(make("rect", { x: -12, y: from, width: w + 24, height: Math.max(0, to - from) }));
+    const fade = make("linearGradient", { id: `g${id}${name}`, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: far, y2: by === far ? by + 1 : by });
+    fade.append(make("stop", { offset: 0, "stop-color": "currentColor", "stop-opacity": .5 }), make("stop", { offset: 1, "stop-color": "currentColor", "stop-opacity": .03 }));
+    g.append(fade, make("path", { d: `${line}V${by}H${x(0)}Z`, fill: `url(#g${id}${name})` }), make("path", { class: "line", d: line }));
+    return [clip, g];
+  };
+  const at = n => Math.max(...v) === Math.min(...v) ? -1 : v.indexOf(n), marks = [], boxes = [];
+  for (const [i, word, dy] of [[at(Math.max(...v)), "High", -12], [at(Math.min(...v)), "Low", 21]]) {
+    if (i < 0) continue;
+    const text = `${word} ${money(v[i])}`, half = text.length * 3.8, cx = Math.min(w - half, Math.max(half, x(i))), cy = y(v[i]) + dy;
+    boxes.push([cx - half, cy - 12, cx + half, cy + 3]);
+    marks.push(make("circle", { class: "peak", cx: x(i), cy: y(v[i]), r: 3 }), make("text", { x: cx, y: cy, "text-anchor": "middle" }, text));
+  }
+  // put the base line's label wherever it covers the least
+  const long = base.text.length * 7, spots = [[0, by - 6], [0, by + 15], [w - long, by - 6], [w - long, by + 15]].map(([a, b]) => {
+    const hit = boxes.some(q => a < q[2] + 4 && a + long > q[0] - 4 && b - 12 < q[3] && b + 3 > q[1]) ? 1e3 : 0;
+    return [hit + (b > H - 20 || b < 10 ? 1e3 : 0) + v.filter((n, i) => x(i) > a - 4 && x(i) < a + long + 4 && y(n) > b - 14 && y(n) < b + 5).length, a, b];
+  }), [, lx, ly] = spots.reduce((m, q) => q[0] < m[0] ? q : m);
+  const mark = make("path", { class: "at" }), dot = make("circle", { r: 4.5, class: "dot" }), ring = make("circle", { r: 8, class: "ring" });
+  const put = i => { for (const c of [dot, ring]) { c.setAttribute("cx", x(i)); c.setAttribute("cy", y(v[i])); } ring.setAttribute("class", `ring ${tone(v[i])}`); };
+  const middle = new Date((t[0] + t[end]) / 2).toISOString().slice(0, 10), axis = (a, anchor, text) => make("text", { class: "axis", x: a, y: H - 3, "text-anchor": anchor }, text);
+  svg.replaceChildren(...zone("up", -12, by, y(hi)), ...zone("down", by, H, y(lo)), make("path", { class: "base", d: `M0 ${by}H${w}` }), mark, ...marks,
+    make("text", { x: lx, y: ly }, base.text), ring, dot, axis(0, "start", day(points[0][0], "numeric")), axis(w, "end", day(points[end][0])));
+  if (w > 260) svg.append(axis(w / 2 + 12, "middle", day(middle)));
+  const rest = () => { put(end); mark.setAttribute("d", ""); slide(null); };
+  svg.onpointermove = svg.onpointerdown = ev => { // slide along the graph to read any day
+    const from = ev.clientX - svg.getBoundingClientRect().left, i = t.reduce((best, _, n) => Math.abs(x(n) - from) < Math.abs(x(best) - from) ? n : best, 0);
+    put(i); mark.setAttribute("d", `M${x(i)} 8V${H - 18}`); slide(i);
+  };
+  svg.onpointerleave = svg.onpointercancel = rest;
+  rest();
+}
+const baseLine = (paid, first) => paid == null ? { at: first, text: "Start" } : { at: paid, text: `Bought in @ ${money(paid)}` };
+const overTime = (change, first, words) => Math.abs(change) < .005 ? `No change over the ${words}` : `${signed(change)}${first ? ` (${Math.round(Math.abs(change) / first * 100)}%)` : ""} over the ${words}`;
+let chartTurn = 0;
+async function drawChart() { // everything owned, over the past year
+  const turn = ++chartTurn, box = $("chartbox"), items = loaded ? mine().filter(e => e.q && priceOf(e) != null) : [];
+  if (page() !== "cards" || view !== "collection" || !items.length) { box.hidden = true; return; }
+  let past;
+  try { past = await pastWorth(items, "1Y"); } catch { if (turn === chartTurn) box.hidden = true; return; }
+  if (turn !== chartTurn) return;
+  const { points } = past; box.hidden = points.length < 2;
+  if (box.hidden) return;
+  const first = points[0][1], change = points.at(-1)[1] - first, paid = items.some(e => e.paid == null) ? null : items.reduce((n, e) => n + e.paid * e.q, 0);
+  plot($("chart"), points, baseLine(paid, first), i => {
+    $("chartsay").className = i != null || Math.abs(change) < .005 ? "" : change < 0 ? "down" : "up";
+    $("chartsay").textContent = i == null ? overTime(change, first, RANGES["1Y"][1]) : `${day(points[i][0], "numeric")}: ${money(points[i][1])}`;
+  });
 }
 function boughtAndNow(game, kind) { // only what has both a price paid and a market price, so the two can be compared
   const r = { paid: 0, worth: 0, n: 0, skipped: 0, unpaid: 0, all: 0 };
@@ -158,9 +211,9 @@ const loadPast = e => { // the small history file that holds this item
   return pastFiles[file] ??= fetch(file, { cache: "no-cache" }).then(r => { if (!r.ok) throw r.status; return r.json(); }).catch(x => { delete pastFiles[file]; throw x; });
 };
 // What the items owned now were worth on each day: {points: [[day, dollars]], held: items with no price yet when the graph starts}
-async function pastWorth(items) {
+async function pastWorth(items, span = range) {
   const files = await Promise.all(items.map(loadPast)), sums = {};
-  const today = priced.slice(0, 10), start = new Date(Date.parse(today) - RANGES[range][0] * 864e5).toISOString().slice(0, 10);
+  const today = priced.slice(0, 10), start = new Date(Date.parse(today) - RANGES[span][0] * 864e5).toISOString().slice(0, 10);
   const days = files[0].dates.filter(d => d >= start && d <= today);
   let held = 0;
   items.forEach((e, i) => {
@@ -177,7 +230,7 @@ function drawWelcomeChart() {
   const list = chartKeys(), holder = $("charts");
   for (const b of $("range").children) b.setAttribute("aria-pressed", b.textContent === range);
   if (holder.children.length !== list.length) holder.replaceChildren(...list.map(c => {
-    const box = el("section"), svg = make("svg", { role: "img", "aria-label": `${c.title}, value over time` });
+    const box = el("section"), svg = make("svg", { class: "plot", role: "img", "aria-label": `${c.title}, value over time` });
     box.append(el("h2", "", c.title), el("p", "now"), el("p", "gain"), svg, el("p", "span"), el("p", "move"), el("p", "note")); return box;
   }));
   if (loaded) [...holder.children].forEach((box, i) => drawGroup(box, list[i]));
@@ -197,31 +250,14 @@ async function drawGroup(box, { game, kind }) {
   if (box.turn !== turn) return;
   const { points, held } = past, paid = r.n && !r.skipped ? r.paid : null; // the bought-in line only fits when every item has a price paid
   const notes = [];
-  if (r.unpaid) notes.push(`Add what you paid for ${r.unpaid} more to see your bought in @ line.`);
+  if (paid == null) notes.push(`Green is above the starting value, red is below.${r.unpaid ? ` Add what you paid for ${r.unpaid} more to compare with that instead.` : ""}`);
   if (held) notes.push(`${held} ${held === 1 ? "item is" : "items are"} newer than this graph, so ${held === 1 ? "it counts" : "they count"} at the first known price until release.`);
   note.textContent = notes.join(" ");
   if (points.length < 2) { svg.replaceChildren(); ends.replaceChildren(); move.textContent = "Not enough price history yet."; return; }
-  const v = points.map(p => p[1]), t = points.map(p => Date.parse(p[0])), change = v.at(-1) - v[0], down = change < -.005;
-  const w = svg.clientWidth, H = svg.clientHeight, all = paid == null ? v : [...v, paid], lo = Math.min(...all), hi = Math.max(...all), bottom = H - 8;
-  const x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * (w - 6), y = n => hi === lo ? H / 2 : bottom - (n - lo) / (hi - lo) * (bottom - 16);
-  const line = path(v.map((n, i) => [x(i), y(n)]));
-  svg.style.color = `var(--${down ? "down" : "up"})`;
-  const dot = make("circle", { class: "dot", cx: x(v.length - 1), cy: y(v.at(-1)), r: 5 }), mark = make("path", { class: "mark2" });
-  svg.replaceChildren(make("path", { class: "fill", d: `${line}L${x(v.length - 1)} ${H}L0 ${H}Z` }), mark, make("path", { class: "line", d: line }), dot);
-  if (paid != null) svg.append(make("path", { class: "paid", d: `M0 ${y(paid)}H${w}` }), make("text", { x: 0, y: y(paid) - 6 }, `Bought in @ ${money(paid)}`));
-  const rest = () => {
-    ends.replaceChildren(el("span", "", `${day(points[0][0], "numeric")}: ${money(v[0])}`), el("span", "", `Market price ${money(v.at(-1))}`));
-    mark.setAttribute("d", ""); dot.setAttribute("cx", x(v.length - 1)); dot.setAttribute("cy", y(v.at(-1)));
-  };
-  svg.onpointermove = svg.onpointerdown = ev => { // slide along the graph to read any day
-    const at = ev.clientX - svg.getBoundingClientRect().left, i = t.reduce((best, _, n) => Math.abs(x(n) - at) < Math.abs(x(best) - at) ? n : best, 0);
-    ends.replaceChildren(el("span", "", day(points[i][0], "numeric")), el("span", "", money(v[i])));
-    mark.setAttribute("d", `M${x(i)} 0V${H}`); dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(v[i]));
-  };
-  svg.onpointerleave = svg.onpointercancel = rest;
-  rest();
-  move.className = "move " + (down ? "down" : change > .005 ? "up" : "");
-  move.textContent = Math.abs(change) < .005 ? `No change over the ${RANGES[range][1]}` : `${signed(change)}${v[0] ? ` (${Math.round(Math.abs(change) / v[0] * 100)}%)` : ""} over the ${RANGES[range][1]}`;
+  const first = points[0][1], last = points.at(-1)[1], change = last - first;
+  plot(svg, points, baseLine(paid, first), i => ends.replaceChildren(...(i == null ? [`Started at ${money(first)}`, `Market price ${money(last)}`] : [day(points[i][0], "numeric"), money(points[i][1])]).map(text => el("span", "", text))));
+  move.className = "move " + (change < -.005 ? "down" : change > .005 ? "up" : "");
+  move.textContent = overTime(change, first, RANGES[range][1]);
 }
 const matches = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.includes(w));
 
@@ -406,14 +442,12 @@ async function drawPast() {
   $("ehigh").textContent = money(hi / 100); $("ehighd").textContent = full(hiDay);
   $("elow").textContent = money(lo / 100); $("elowd").textContent = full(loDay);
   const p = priceOf(e), at = p == null || hi === lo ? null : Math.round((p * 100 - lo) / (hi - lo) * 100);
-  $("enow").textContent = `Since ${full(pts[0][0])}.` + (at == null ? "" : at >= 100 ? " It's at its high now." : at <= 0 ? " It's at its low now." : ` Now ${Math.round((1 - p * 100 / hi) * 100)}% below its high.`);
+  const about = `Since ${full(pts[0][0])}.` + (at == null ? "" : at >= 100 ? " It's at its high now." : at <= 0 ? " It's at its low now." : ` Now ${Math.round((1 - p * 100 / hi) * 100)}% below its high.`);
+  $("enow").textContent = about;
   const svg = $("epast"); svg.toggleAttribute("hidden", pts.length < 2);
   if (pts.length < 2) return;
-  const w = svg.clientWidth, H = svg.clientHeight, t = pts.map(q => Date.parse(q[0])), bottom = H - 24;
-  const x = q => 5 + (Date.parse(q[0]) - t[0]) / (t.at(-1) - t[0]) * (w - 10), y = q => hi === lo ? bottom / 2 : bottom - (q[1] - lo) / (hi - lo) * (bottom - 8);
-  svg.replaceChildren(make("path", { d: path(pts.map(q => [x(q), y(q)])) }),
-    make("circle", { class: "hi", cx: x([hiDay]), cy: y([hiDay, hi]), r: 5 }), make("circle", { class: "lo", cx: x([loDay]), cy: y([loDay, lo]), r: 5 }),
-    make("text", { x: 0, y: H - 4 }, full(pts[0][0])), make("text", { x: w, y: H - 4, "text-anchor": "end" }, full(pts.at(-1)[0])));
+  const points = pts.map(q => [q[0], q[1] / 100]);
+  plot(svg, points, baseLine(e.paid, points[0][1]), i => { $("enow").textContent = i == null ? about : `${full(points[i][0])}: ${money(points[i][1])}`; });
 }
 $("eprint").onchange = editPrice;
 $("ecancel").onclick = () => $("edit").close();

@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <section id="open">
@@ -71,7 +71,7 @@
         <p id="total">$0.00</p>
         <p id="sub"></p>
       </div>
-      <svg id="chart" role="img" aria-label="Collection value over time" hidden></svg>
+      <div id="chartbox" hidden><svg id="chart" class="plot" role="img" aria-label="Collection value over the past year"></svg><p id="chartsay"></p></div>
     </div>
     <nav>
       <button data-view="collection" type="button">Inventory</button>
@@ -144,7 +144,7 @@
     <div class="pick"><img id="eimg" alt="" width="120" height="168"><div><h2 id="ename"></h2><p id="eset"></p><p id="eprice"></p><a id="elink" target="_blank" rel="noopener">View on TCGplayer</a></div></div>
     <div id="past" hidden>
       <div class="ends"><p>Highest <b id="ehigh"></b><span id="ehighd"></span></p><p>Lowest <b id="elow"></b><span id="elowd"></span></p></div>
-      <svg id="epast" role="img" aria-label="Price history"></svg>
+      <svg id="epast" class="plot" role="img" aria-label="Price history"></svg>
       <p class="hint" id="enow"></p>
     </div>
     <label>Printing <select id="eprint"></select></label>
@@ -167,6 +167,6 @@
   <div class="row"><button id="vprev" class="plain" type="button" aria-label="Previous">←</button><button id="vclose" type="button">Close</button><button id="vnext" class="plain" type="button" aria-label="Next">→</button></div>
 </dialog>
 <div id="toast" role="status" hidden><span></span> <button type="button">Undo</button></div>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

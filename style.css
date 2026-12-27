@@ -39,9 +39,15 @@ h1{font-size:20px;font-weight:900;font-style:italic}
 .worth{display:flex;flex-wrap:wrap;gap:12px 48px;align-items:end;justify-content:space-between;padding:14px 0 16px}
 #total{font-size:clamp(42px,9vw,76px);font-weight:900;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 #sub{margin-top:8px;color:var(--soft)}
-#chart{flex:1 1 300px;max-width:560px;height:96px;overflow:visible}
-#chart path{fill:none;stroke:var(--green);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
-#chart text{fill:var(--soft);font-size:13px}
+#chartbox{flex:1 1 300px;max-width:640px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:14px 18px}
+#chartsay{font-size:14px}
+/* graphs */
+.plot{display:block;width:100%;height:190px;overflow:visible;touch-action:pan-y;cursor:crosshair}
+.plot text{fill:var(--ink);font-size:12px;font-variant-numeric:tabular-nums;paint-order:stroke;stroke:#0b110e;stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.plot .axis{fill:var(--soft)}
+.plot .line{fill:none;stroke:currentColor;stroke-width:3;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 5px currentColor)}
+.plot .base{stroke:var(--soft);stroke-dasharray:4 5}.plot .at{stroke:var(--soft)}
+.plot .dot,.plot .peak{fill:var(--ink)}.plot .ring{fill:none;stroke:currentColor;stroke-width:2;filter:drop-shadow(0 0 6px currentColor)}
 nav{display:flex;gap:6px;padding-bottom:12px}
 nav button{white-space:nowrap;padding-inline:clamp(12px,4vw,20px)}
 main{padding-block:12px calc(90px + env(safe-area-inset-bottom))}
@@ -87,9 +93,8 @@ dialog form{margin:0}
 .ends{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px;color:var(--soft)}
 .ends b{display:block;font-size:24px;line-height:1.3;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.ends span{font-size:13px}
 #ehigh{color:var(--up)}#elow{color:var(--down)}
-#epast{display:block;width:100%;height:110px;margin:10px 0 4px;overflow:visible}
-#epast path{fill:none;stroke:var(--green);stroke-width:2;stroke-linejoin:round}#epast .hi{fill:var(--up)}#epast .lo{fill:var(--down)}
-#epast text{fill:var(--soft);font-size:13px}#past .hint{margin:4px 0 0}
+#epast{height:170px;margin:8px 0 4px}
+#past .hint{margin:4px 0 0}
 
 /* full pages: welcome, portfolio, gallery, news */
 body.over{overflow:hidden}
@@ -118,11 +123,7 @@ body.over{overflow:hidden}
 #charts h2{font-size:15px;color:var(--soft);font-weight:600}
 #charts .now{font-size:32px;font-weight:900;line-height:1.2;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 #charts .gain,#charts .move{font-size:14px}
-#charts svg{display:block;width:100%;height:150px;margin:12px 0 4px;overflow:visible;touch-action:pan-y;cursor:crosshair}
-#charts text{fill:var(--ink);font-size:13px;paint-order:stroke;stroke:#0b110e;stroke-width:4px}
-#charts .line{fill:none;stroke:currentColor;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 5px currentColor)}
-#charts .fill{fill:currentColor;opacity:.12}#charts .mark2{stroke:var(--soft)}
-#charts .dot{fill:currentColor}#charts .paid{fill:none;stroke:var(--soft);stroke-dasharray:4 5}
+#charts svg{margin:10px 0 6px}
 #charts .span{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px;font-size:14px}
 #charts .note{color:var(--soft);font-size:13px}
 
