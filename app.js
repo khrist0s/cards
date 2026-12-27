@@ -301,9 +301,40 @@ let swipe = 0;
 $("vimg").ontouchstart = ev => swipe = ev.touches[0].clientX;
 $("vimg").ontouchend = ev => { const by = ev.changedTouches[0].clientX - swipe; if (Math.abs(by) > 50) turnTo(by < 0 ? 1 : -1); };
 
+/* ---------- news: upcoming releases ---------- */
+let releases = null, sgame = "";
+const loadReleases = async () => { try { releases = await (await fetch("data/upcoming.json", { cache: "no-cache" })).json(); } catch { } drawNews(); };
+const daysTo = d => { const n = new Date(), [y, m, day] = d.split("-"); return Math.round((Date.UTC(y, m - 1, day) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); };
+function drawNews() {
+  if (page() !== "news") return;
+  if (!releases) { $("slist").replaceChildren(el("p", "from", loaded ? "Release dates couldn't be loaded. Check your connection." : "Loading…")); return; }
+  const next = releases.filter(r => daysTo(r.english) >= 0), had = games.filter(g => next.some(r => r.game === g.id));
+  $("skinds").replaceChildren(...(had.length > 1 ? [["", "All"], ...had.map(g => [g.id, g.name])] : []).map(([id, name]) => {
+    const b = el("button", "", name); b.type = "button"; b.setAttribute("aria-pressed", id === sgame); b.onclick = () => { sgame = id; drawNews(); }; return b;
+  }));
+  $("slist").replaceChildren(...next.filter(r => !sgame || r.game === sgame).map(r => {
+    const box = el("article"), n = daysTo(r.english), when = el("p", "when"), info = el("div"), dates = [["English", r.english], ["Japan", r.japan], ["Pre-release", r.prerelease]];
+    when.append(el("b", "", n ? n : "Out"), el("span", "", n ? (n === 1 ? "day" : "days") : "today"));
+    info.append(el("h3", "", [r.code, r.name].filter(Boolean).join(" ")), el("p", "from", games.find(g => g.id === r.game)?.name || ""));
+    for (const [label, d] of dates) if (d) info.append(el("p", "", `${label}: ${day(d, "numeric")}`));
+    // sealed products with a price, boxes first
+    const rank = c => { const i = [/booster box$/i, /booster box/i, /elite trainer box/i, /booster bundle/i, /display|case/i].findIndex(x => x.test(c.name)); return i < 0 ? 9 : i; };
+    const boxes = (catalog[r.game]?.cards || []).filter(c => !c.no && r.sets?.includes(c.set) && Object.values(c.prices).some(p => p[0] != null)).sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+    for (const c of boxes) {
+      const v = Object.keys(c.prices).find(k => c.prices[k][0] != null), row = el("p", "pre"), b = el("button", "plain", "Watch"); b.type = "button";
+      b.onclick = () => openEdit({ g: c.g, p: c.id, n: c.name, no: c.no, s: c.set, v, c: "Sealed", q: 0 });
+      row.append(el("span", "", c.name), el("b", "", money(c.prices[v][0])), b); info.append(row);
+    }
+    if (!boxes.length) info.append(el("p", "from", "No preorder prices yet"));
+    box.append(when, info); return box;
+  }));
+  if (!next.length) $("slist").replaceChildren(el("p", "from", "No release dates announced yet."));
+}
+
 function draw() {
   drawHeader();
   if (!$("viewer").open) drawGallery();
+  drawNews();
   for (const s of ["collection", "add", "settings"]) $(s).hidden = s !== view;
   document.querySelectorAll("nav button").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (view === "collection") drawMine();
@@ -334,7 +365,7 @@ function openEdit(e, id = null) {
   $("elink").href = `https://www.tcgplayer.com/product/${Number(e.p)}`;
   $("eprint").replaceChildren(...prints.map(p => new Option(p, p))); $("eprint").value = e.v;
   $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? ""; $("ehi").value = e.hi ?? ""; $("elo").value = e.lo ?? "";
-  $("edel").hidden = !id; $("esave").textContent = id ? "Save" : "Add to inventory";
+  $("edel").hidden = !id; $("esave").textContent = id ? "Save" : e.q ? "Add to inventory" : "Watch this";
   $("edit").showModal(); editPrice();
 }
 function editPrice() {
@@ -501,16 +532,16 @@ $("file").onchange = async () => {
   $("file").value = "";
 };
 
-/* ---------- pages: opening page, then #portfolio (charts), then #cards (collection) or #gallery (pictures only) ---------- */
-const page = () => ({ "#portfolio": "welcome", "#cards": "cards", "#gallery": "gallery" })[location.hash] || "open";
+/* ---------- pages: opening page, then #portfolio (charts) or #news, then #cards (collection) or #gallery (pictures only) ---------- */
+const page = () => ({ "#portfolio": "welcome", "#cards": "cards", "#gallery": "gallery", "#news": "news" })[location.hash] || "open";
 function showPage() {
   const now = page(), over = now !== "cards";
-  for (const id of ["open", "welcome", "gallery"]) $(id).hidden = id !== now;
+  for (const id of ["open", "welcome", "gallery", "news"]) $(id).hidden = id !== now;
   document.body.classList.toggle("over", over);
   document.querySelector("header").inert = document.querySelector("main").inert = over;
   if (over) $(now).scrollTop = 0; else scrollTo(0, 0);
   for (const id of ["edit", "viewer"]) if ($(id).open) $(id).close();
-  drawChart(); drawWelcomeChart(); drawGallery();
+  drawChart(); drawWelcomeChart(); drawGallery(); drawNews();
 }
 addEventListener("hashchange", showPage);
 
@@ -551,5 +582,5 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) sync
 if (conf) { $("repo").value = conf.repo; $("token").value = conf.token; }
 showPage();
 draw();
-loadCatalog().then(() => { recordValue(); store.set("state", state); draw(); sync(); });
+loadCatalog().then(() => { recordValue(); store.set("state", state); draw(); sync(); loadReleases(); });
 navigator.serviceWorker?.register("sw.js").catch(() => { });

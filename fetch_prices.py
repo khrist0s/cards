@@ -227,6 +227,28 @@ def update_history(data, updated, categories):
         f.write(gzip.compress(json.dumps(h, separators=(",", ":")).encode(), 6))
 
 
+# ---------- upcoming releases ----------
+def upcoming(categories):
+    """releases.json (kept by hand, has the Japanese dates) plus any other future sets the price feed lists."""
+    today = datetime.date.today()
+    last = str(today + datetime.timedelta(days=400))
+    plain = lambda s: "".join(ch for ch in s.lower() if ch.isalnum())
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "releases.json"), encoding="utf-8") as f:
+        found = [dict(r) for r in json.load(f) if r["game"] in GAMES]
+    try:
+        for game, category in (categories or category_ids()).items():
+            for g in results(f"{category}/groups"):
+                date, name = str(g.get("publishedOn") or "")[:10], plain(g["name"])
+                known = [r for r in found if r["game"] == game and (plain(r["name"]) in name or r.get("code") and plain(r["code"]) in name)]
+                if known:
+                    known[0].setdefault("sets", []).append(g["name"])  # where its preorder prices are
+                elif len(date) == 10 and str(today) < date <= last:
+                    found.append({"game": game, "code": "", "name": g["name"], "english": date, "sets": [g["name"]], "listed": True})
+    except (OSError, ValueError, KeyError) as e:
+        print(f"Upcoming sets came from releases.json only: {e}")
+    return sorted((r for r in found if r["english"] >= str(today)), key=lambda r: r["english"])
+
+
 def category_ids():
     listed = results("categories")
     return {key: find_category(listed, wanted) for key, (_, wanted) in GAMES.items()}
@@ -253,6 +275,7 @@ def main():
             print(f"{key}: {len(data[key]['cards'])} products in {len(data[key]['sets'])} sets")
         meta = {"updated": updated, "games": games}
     update_history(data, updated, categories)
+    save("upcoming", upcoming(categories))
     for key, value in data.items():
         save(key, value)
     save("meta", meta)
