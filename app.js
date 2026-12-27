@@ -186,7 +186,7 @@ function drawMine() {
   const box = $("mine");
   if (!list.length) {
     const d = el("div", "empty", all.length ? "Nothing in your collection matches that." : "Your collection is empty.");
-    if (!all.length) { const b = el("button", "", "Add your first card"); b.type = "button"; b.onclick = () => go("add"); d.append(el("br"), b); }
+    if (!all.length) { const b = el("button", "", "Add your first product"); b.type = "button"; b.onclick = () => go("add"); d.append(el("br"), b); }
     box.replaceChildren(d);
   } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
     const p = priceOf(e);
