@@ -326,6 +326,29 @@ $("file").onchange = async () => {
   $("file").value = "";
 };
 
+/* ---------- falling code behind the total ---------- */
+{
+  const cv = $("rain"), cx = cv.getContext("2d"), cell = 16, still = matchMedia("(prefers-reduced-motion: reduce)");
+  const glyphs = "アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789$#+";
+  let drops = [], w = 0, h = 0;
+  const size = () => {
+    if (cv.clientWidth === w && cv.clientHeight === h) return;
+    w = cv.width = cv.clientWidth; h = cv.height = cv.clientHeight;
+    drops = Array.from({ length: Math.ceil(w / cell) }, (_, i) => drops[i] ?? Math.floor(Math.random() * h / cell));
+    if (still.matches) for (let n = 0; n < 40; n++) step();
+  };
+  const step = () => {
+    cx.fillStyle = "#00000026"; cx.fillRect(0, 0, w, h);
+    cx.font = `${cell - 2}px monospace`; cx.fillStyle = "#00ff5a";
+    drops.forEach((y, i) => {
+      cx.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], i * cell, y * cell);
+      drops[i] = y * cell > h && Math.random() > .96 ? 0 : y + 1;
+    });
+  };
+  new ResizeObserver(size).observe(cv);
+  setInterval(() => { if (!document.hidden && !still.matches) step(); }, 90);
+}
+
 /* ---------- start ---------- */
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.view));
 let typing;

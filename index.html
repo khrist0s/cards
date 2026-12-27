@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'self' https://api.github.com;img-src 'self' data: https://tcgplayer-cdn.tcgplayer.com">
-<meta name="theme-color" content="#1546d8">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="My cards">
 <title>My card collection</title>
@@ -15,6 +15,7 @@
 </head>
 <body>
 <header>
+  <canvas id="rain" aria-hidden="true"></canvas>
   <div class="wrap">
     <div class="top">
       <h1>Portfolio</h1>
@@ -42,7 +43,7 @@
     <div class="bar">
       <input id="filter" type="search" placeholder="Search my cards" aria-label="Search my cards">
       <select id="game" aria-label="Game"></select>
-      <select id="kind" aria-label="Type"><option value="">Cards and sealed</option><option value="card">Cards</option><option value="sealed">Sealed</option></select>
+      <select id="kind" aria-label="Type"><option value="">All types</option><option value="card">Cards</option><option value="sealed">Sealed</option></select>
       <select id="sort" aria-label="Sort by">
         <option value="value">Highest value</option>
         <option value="up">Biggest gain today</option>
