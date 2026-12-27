@@ -36,7 +36,7 @@ def main():
         return notify("Test price alert", "Email alerts from your card collection are working.")
     state = load(os.path.join(FOLDER, "collection.json"), {"entries": {}})
     old = load(SENT, {"targets": [], "moves": ""})
-    entries = {k: e for k, e in state["entries"].items() if not e.get("d")}
+    entries = {k: e for k, e in state["entries"].items() if not e.get("d") and e.get("c") != "Graded"}  # graded cards have your own value, not a market price
     pct = (state.get("rules") or {}).get("pct") or 0
     meta = site("meta")
     prices = {g: {c[0]: c[5] for c in site(g)["cards"]} for g in {e["g"] for e in entries.values()}

@@ -19,7 +19,8 @@ The app opens on a welcome page that leads to News, with upcoming releases, and 
 | `.github/workflows/update.yml` | Runs the daily price update and publishes the app |
 
 ## Good to know
-- Prices update once a day. They don't change with condition or grade.
+- Prices update once a day. They don't change with condition.
+- Market prices are for ungraded cards, so graded cards use the value entered for each one.
 - An item counts as sealed when its condition is set to Sealed.
 - If the same card is edited on two devices at once, the latest edit wins.
 - When the token expires, create a new one and connect again under Settings.
