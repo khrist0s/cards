@@ -11,7 +11,7 @@ const store = {
 //          quantity 0 is a card being watched, not owned
 //          a removed card is {d: 1, u}, so that the removal syncs too
 // history: day -> total value
-// kinds: day -> {card: [paid, worth], sealed: [paid, worth]}, for the welcome graphs
+// kinds: day -> {"onepiece-sealed": [paid, worth], ...}, for the welcome graphs
 // rules: {pct: alert on moves this big, u}
 let state = store.get("state", { entries: {}, history: {} });
 let conf = store.get("sync", null);
@@ -90,8 +90,6 @@ function drawHeader() {
   }
   $("sub").textContent = bits.join(" · ");
   drawChart();
-  $("wtotal").textContent = $("total").textContent;
-  $("wmove").textContent = loaded && Math.abs(move) >= .005 ? `${signed(move)} since the last update` : "";
   drawWelcomeChart();
   return { total };
 }
@@ -108,39 +106,65 @@ function drawChart() {
   const label = (txt, px, anchor) => { const e = document.createElementNS(NS, "text"); e.textContent = txt; e.setAttribute("x", px); e.setAttribute("y", 92); e.setAttribute("text-anchor", anchor); return e; };
   svg.replaceChildren(path, label(`${day(pts[0][0])}, ${money(v[0])}`, 0, "start"), label(day(pts.at(-1)[0]), w, "end"));
 }
-function boughtAndNow(kind) { // only what has both a price paid and a market price, so the two can be compared
+function boughtAndNow(game, kind) { // only what has both a price paid and a market price, so the two can be compared
   const r = { paid: 0, worth: 0, n: 0, skipped: 0, all: 0 };
   for (const e of mine()) {
-    if (!e.q || kindOf(e) !== kind) continue;
+    if (!e.q || e.g !== game || kindOf(e) !== kind) continue;
     const p = priceOf(e); r.all += (p ?? 0) * e.q;
     if (e.paid == null || p == null) { r.skipped += e.q; continue; }
     r.n += e.q; r.paid += e.paid * e.q; r.worth += p * e.q;
   }
   return r;
 }
+const chartKeys = () => [...games].reverse().flatMap(g => [["sealed", "sealed"], ["card", "single cards"]].map(([kind, label]) => ({ game: g.id, kind, key: `${g.id}-${kind}`, title: `${g.name} ${label}` })));
+function drawStats() {
+  if (!loaded) return;
+  let day = 0, was = 0, worth = 0, invested = 0, paidFor = 0, count = 0, a = 0, b = 0;
+  for (const e of mine()) {
+    const p = priceOf(e), old = beforeOf(e); count += e.q;
+    if (p != null) { worth += p * e.q; if (old != null) { day += (p - old) * e.q; was += old * e.q; } }
+    if (e.paid != null) { invested += e.paid * e.q; paidFor += e.q; if (p != null) { a += e.paid * e.q; b += p * e.q; } }
+  }
+  const pl = n => (n < 0 ? "-" : n > 0 ? "+" : "") + money(Math.abs(n)), pct = (n, of) => of ? ` (${pl(n / of * 100).replace("$", "")}%)` : "";
+  const tone = (id, n, base) => { $(id).className = `${base} ${n < -.005 ? "down" : n > .005 ? "up" : ""}`; };
+  $("wday").textContent = was ? pl(day) : "$0.00"; tone("wday", was ? day : 0, "");
+  $("wdaypct").textContent = was ? `${pct(day, was).slice(2, -1)} since the last update` : "Starts with the next price update";
+  $("wpaid").textContent = money(invested);
+  $("wpaidnote").textContent = paidFor < count ? `${paidFor} of ${count} items have a price paid` : "";
+  $("wtotal").textContent = money(worth);
+  $("wall").textContent = a ? `${pl(b - a)}${pct(b - a, a)} overall` : ""; tone("wall", b - a, "small");
+}
 function drawWelcomeChart() {
-  for (const box of document.querySelectorAll("#charts section")) {
-    const kind = box.dataset.kind, r = boughtAndNow(kind), [now, gain, svg, note] = [".now", ".gain", "svg", ".note"].map(q => box.querySelector(q));
+  drawStats();
+  const list = chartKeys(), holder = $("charts");
+  if (holder.children.length !== list.length) holder.replaceChildren(...list.map(c => {
+    const box = el("section"), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${c.title}, from what you paid to the market price`);
+    box.append(el("h2", "", c.title), el("p", "now"), el("p", "gain"), svg, el("p", "ends2"), el("p", "note")); return box;
+  }));
+  for (const [i, box] of [...holder.children].entries()) {
+    const { game, kind, key } = list[i], r = boughtAndNow(game, kind), [now, gain, svg, note] = [".now", ".gain", "svg", ".note"].map(q => box.querySelector(q));
     const diff = r.worth - r.paid, word = kind === "card" ? "card" : "sealed item";
     now.textContent = loaded ? money(r.all) : "…";
     gain.className = "gain " + (diff < 0 ? "down" : "up");
     gain.textContent = loaded && r.n ? `${Math.abs(diff) < .005 ? "Even with" : signed(diff) + (r.paid ? ` (${Math.round(Math.abs(diff) / r.paid * 100)}%)` : "") + " vs."} what you paid` : "";
-    note.textContent = !loaded ? "" : !r.n ? (r.skipped ? "Open an item and enter what you paid to see its graph." : `No ${word}s yet.`)
+    note.textContent = !loaded ? "" : !r.n ? (r.skipped ? "Open an item and enter what you paid to see its graph." : "Nothing here yet.")
       : r.skipped ? `Graph leaves out ${r.skipped} ${word}${r.skipped === 1 ? "" : "s"} with no price paid or no market price.` : "";
     svg.toggleAttribute("hidden", !loaded || !r.n);
+    const ends = box.querySelector(".ends2"); ends.replaceChildren();
     if (!loaded || !r.n || !svg.clientWidth) continue;
+    ends.append(el("span", "", `Bought in @ ${money(r.paid)}`), el("span", "", `Market price ${money(r.worth)}`));
     svg.style.color = `var(--${diff < 0 ? "down" : "up"})`;
     // first point: what you paid. Then one point per daily update: [paid, worth]
-    const days = Object.entries(state.kinds || {}).filter(([, d]) => d[kind]).sort(([a], [b]) => a < b ? -1 : 1).map(([d, v]) => [d, ...v[kind]]);
+    const days = Object.entries(state.kinds || {}).filter(([, d]) => d[key]).sort(([a], [b]) => a < b ? -1 : 1).map(([d, v]) => [d, ...v[key]]);
     if (!days.length) days.push([priced.slice(0, 10), r.paid, r.worth]);
     const worth = [days[0][1], ...days.map(d => d[2])], paid = [days[0][1], ...days.map(d => d[1])], last = worth.length - 1;
-    const w = svg.clientWidth, H = svg.clientHeight, top = 10, bottom = H - 28, all = [...worth, ...paid], lo = Math.min(...all), hi = Math.max(...all);
+    const w = svg.clientWidth, H = svg.clientHeight, top = 10, bottom = H - 10, all = [...worth, ...paid], lo = Math.min(...all), hi = Math.max(...all);
     const x = i => 6 + i / last * (w - 12), y = n => hi === lo ? (top + bottom) / 2 : bottom - (n - lo) / (hi - lo) * (bottom - top);
     const make = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return e; };
     const path = v => v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join("");
     svg.replaceChildren(make("path", { class: "paid", d: path(paid) }), make("path", { class: "line", d: path(worth) }),
-      make("circle", { class: "dot", cx: x(0), cy: y(worth[0]), r: 4 }), make("circle", { class: "dot", cx: x(last), cy: y(worth[last]), r: 5 }),
-      make("text", { x: 0, y: H - 4 }, `Bought ${money(worth[0])}`), make("text", { x: w, y: H - 4, "text-anchor": "end" }, `Now ${money(worth[last])}`));
+      make("circle", { class: "dot", cx: x(0), cy: y(worth[0]), r: 4 }), make("circle", { class: "dot", cx: x(last), cy: y(worth[last]), r: 5 }));
   }
 }
 const matches = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.includes(w));
@@ -222,7 +246,7 @@ function recordValue() {
   if (/^\d{4}-\d\d-\d\d$/.test(day)) {
     state.history[day] = total;
     const cents = n => Math.round(n * 100) / 100, both = {};
-    for (const k of ["card", "sealed"]) { const r = boughtAndNow(k); if (r.n) both[k] = [cents(r.paid), cents(r.worth)]; }
+    for (const c of chartKeys()) { const r = boughtAndNow(c.game, c.kind); if (r.n) both[c.key] = [cents(r.paid), cents(r.worth)]; }
     state.kinds = { ...state.kinds, [day]: both };
   }
 }
