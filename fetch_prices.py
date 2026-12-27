@@ -54,7 +54,11 @@ def previous():
         stamp = int(time.time())
         meta = json.loads(get(f"{SITE}/data/meta.json?{stamp}", 2))
         return meta, {g["id"]: json.loads(get(f"{SITE}/data/{g['id']}.json?{stamp}", 2)) for g in meta["games"]}
-    except (OSError, ValueError, KeyError):
+    except urllib.error.HTTPError as e:
+        if e.code == 404:  # first run
+            return None
+        raise  # a passing fault: stop and keep the live app, rather than lose yesterday's prices
+    except (ValueError, KeyError):
         return None
 
 

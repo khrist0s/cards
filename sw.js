@@ -1,7 +1,10 @@
 // Newest version when online, last saved copy when offline.
-const CACHE = "cards-v1";
+const CACHE = "cards-v2";
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  for (const name of await caches.keys()) if (name !== CACHE) await caches.delete(name); // clear out old versions
+  await self.clients.claim();
+})()));
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith((async () => {

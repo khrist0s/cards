@@ -37,7 +37,7 @@ async function loadCatalog() {
     notice("Prices couldn't be loaded. Check your connection, then reopen the app. Your collection is safe.");
   }
 }
-const notice = t => { $("notice").textContent = t; $("notice").hidden = !t; };
+const notice = t => { for (const id of ["notice", "wnotice"]) { $(id).textContent = t; $(id).hidden = !t; } };
 const cardOf = e => catalog[e.g]?.byId.get(e.p);
 const priceOf = e => cardOf(e)?.prices[e.v]?.[0] ?? null;
 const beforeOf = e => cardOf(e)?.prices[e.v]?.[1] ?? null;
@@ -58,6 +58,9 @@ const picture = id => `https://tcgplayer-cdn.tcgplayer.com/product/${Number(id)}
 
 /* ---------- drawing ---------- */
 function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text != null) x.textContent = text; return x; }
+function make(tag, attrs, text) { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return e; }
+const path = pts => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+const day = (d, year) => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year });
 function tile(pid, name, lines, price, move, onclick) {
   const b = el("button", "card"); b.type = "button"; b.onclick = onclick;
   const i = el("img"); i.loading = "lazy"; i.alt = ""; i.src = picture(pid);
@@ -91,7 +94,6 @@ function drawHeader() {
   $("sub").textContent = bits.join(" · ");
   drawChart();
   drawWelcomeChart();
-  return { total };
 }
 function drawChart() {
   const pts = Object.entries(state.history).sort(([a], [b]) => a < b ? -1 : 1);
@@ -100,11 +102,8 @@ function drawChart() {
   const w = svg.clientWidth || 300, h = 70, v = pts.map(p => p[1]);
   const t = pts.map(p => Date.parse(p[0])), lo = Math.min(...v), hi = Math.max(...v);
   const x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * w, y = n => hi === lo ? h / 2 : 6 + (hi - n) / (hi - lo) * (h - 12);
-  const day = d => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const NS = "http://www.w3.org/2000/svg", path = document.createElementNS(NS, "path");
-  path.setAttribute("d", v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join(""));
-  const label = (txt, px, anchor) => { const e = document.createElementNS(NS, "text"); e.textContent = txt; e.setAttribute("x", px); e.setAttribute("y", 92); e.setAttribute("text-anchor", anchor); return e; };
-  svg.replaceChildren(path, label(`${day(pts[0][0])}, ${money(v[0])}`, 0, "start"), label(day(pts.at(-1)[0]), w, "end"));
+  svg.replaceChildren(make("path", { d: path(v.map((n, i) => [x(i), y(n)])) }),
+    make("text", { x: 0, y: 92 }, `${day(pts[0][0])}, ${money(v[0])}`), make("text", { x: w, y: 92, "text-anchor": "end" }, day(pts.at(-1)[0])));
 }
 function boughtAndNow(game, kind) { // only what has both a price paid and a market price, so the two can be compared
   const r = { paid: 0, worth: 0, n: 0, skipped: 0, all: 0 };
@@ -119,16 +118,16 @@ function boughtAndNow(game, kind) { // only what has both a price paid and a mar
 const chartKeys = () => [...games].reverse().flatMap(g => [["sealed", "sealed"], ["card", "single cards"]].map(([kind, label]) => ({ game: g.id, kind, key: `${g.id}-${kind}`, title: `${g.name} ${label}` })));
 function drawStats() {
   if (!loaded) return;
-  let day = 0, was = 0, worth = 0, invested = 0, paidFor = 0, count = 0, a = 0, b = 0;
+  let change = 0, was = 0, worth = 0, invested = 0, paidFor = 0, count = 0, a = 0, b = 0;
   for (const e of mine()) {
     const p = priceOf(e), old = beforeOf(e); count += e.q;
-    if (p != null) { worth += p * e.q; if (old != null) { day += (p - old) * e.q; was += old * e.q; } }
+    if (p != null) { worth += p * e.q; if (old != null) { change += (p - old) * e.q; was += old * e.q; } }
     if (e.paid != null) { invested += e.paid * e.q; paidFor += e.q; if (p != null) { a += e.paid * e.q; b += p * e.q; } }
   }
   const pl = n => (n < 0 ? "-" : n > 0 ? "+" : "") + money(Math.abs(n)), pct = (n, of) => of ? ` (${pl(n / of * 100).replace("$", "")}%)` : "";
   const tone = (id, n, base) => { $(id).className = `${base} ${n < -.005 ? "down" : n > .005 ? "up" : ""}`; };
-  $("wday").textContent = was ? pl(day) : "$0.00"; tone("wday", was ? day : 0, "");
-  $("wdaypct").textContent = was ? `${pct(day, was).slice(2, -1)} since the last update` : "Starts with the next price update";
+  $("wday").textContent = pl(change); tone("wday", change, "");
+  $("wdaypct").textContent = was ? `${pct(change, was).slice(2, -1)} since the last update` : "Starts with the next price update";
   $("wpaid").textContent = money(invested);
   $("wpaidnote").textContent = paidFor < count ? `${paidFor} of ${count} items have a price paid` : "";
   $("wtotal").textContent = money(worth);
@@ -138,9 +137,8 @@ function drawWelcomeChart() {
   drawStats();
   const list = chartKeys(), holder = $("charts");
   if (holder.children.length !== list.length) holder.replaceChildren(...list.map(c => {
-    const box = el("section"), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${c.title}, from what you paid to the market price`);
-    box.append(el("h2", "", c.title), el("p", "now"), el("p", "gain"), svg, el("p", "ends2"), el("p", "note")); return box;
+    const box = el("section"), svg = make("svg", { role: "img", "aria-label": `${c.title}, from what you paid to the market price` });
+    box.append(el("h2", "", c.title), el("p", "now"), el("p", "gain"), svg, el("p", "span"), el("p", "note")); return box;
   }));
   for (const [i, box] of [...holder.children].entries()) {
     const { game, kind, key } = list[i], r = boughtAndNow(game, kind), [now, gain, svg, note] = [".now", ".gain", "svg", ".note"].map(q => box.querySelector(q));
@@ -151,7 +149,7 @@ function drawWelcomeChart() {
     note.textContent = !loaded ? "" : !r.n ? (r.skipped ? "Open an item and enter what you paid to see its graph." : "Nothing here yet.")
       : r.skipped ? `Graph leaves out ${r.skipped} ${word}${r.skipped === 1 ? "" : "s"} with no price paid or no market price.` : "";
     svg.toggleAttribute("hidden", !loaded || !r.n);
-    const ends = box.querySelector(".ends2"); ends.replaceChildren();
+    const ends = box.querySelector(".span"); ends.replaceChildren();
     if (!loaded || !r.n || !svg.clientWidth) continue;
     ends.append(el("span", "", `Bought in @ ${money(r.paid)}`), el("span", "", `Market price ${money(r.worth)}`));
     svg.style.color = `var(--${diff < 0 ? "down" : "up"})`;
@@ -161,9 +159,8 @@ function drawWelcomeChart() {
     const worth = [days[0][1], ...days.map(d => d[2])], paid = [days[0][1], ...days.map(d => d[1])], last = worth.length - 1;
     const w = svg.clientWidth, H = svg.clientHeight, top = 10, bottom = H - 10, all = [...worth, ...paid], lo = Math.min(...all), hi = Math.max(...all);
     const x = i => 6 + i / last * (w - 12), y = n => hi === lo ? (top + bottom) / 2 : bottom - (n - lo) / (hi - lo) * (bottom - top);
-    const make = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return e; };
-    const path = v => v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join("");
-    svg.replaceChildren(make("path", { class: "paid", d: path(paid) }), make("path", { class: "line", d: path(worth) }),
+    const line = v => path(v.map((n, i) => [x(i), y(n)]));
+    svg.replaceChildren(make("path", { class: "paid", d: line(paid) }), make("path", { class: "line", d: line(worth) }),
       make("circle", { class: "dot", cx: x(0), cy: y(worth[0]), r: 4 }), make("circle", { class: "dot", cx: x(last), cy: y(worth[last]), r: 5 }));
   }
 }
@@ -223,14 +220,13 @@ function drawFind() {
   $("more2").hidden = list.length <= shown.find;
 }
 function draw() {
-  const { total } = drawHeader();
+  drawHeader();
   for (const s of ["collection", "add", "settings"]) $(s).hidden = s !== view;
   document.querySelectorAll("nav button").forEach(b => b.dataset.view === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (view === "collection") drawMine();
   if (view === "add") drawFind();
   $("pct").value = state.rules?.pct || 0;
   $("about").textContent = `These are TCGplayer market prices, copied once a day by TCGCSV${priced ? ` and last updated ${priced.slice(0, 10)}` : ""}. They don't change with the condition or grade you choose.`;
-  return total;
 }
 function go(v) { view = v; draw(); scrollTo(0, 0); if (v === "add") $("find").focus(); }
 
@@ -242,13 +238,12 @@ function commit() {
 }
 function recordValue() {
   if (!loaded || !Object.keys(state.entries).length) return;
-  const day = priced.slice(0, 10), total = Math.round(mine().reduce((s, e) => s + (priceOf(e) ?? 0) * e.q, 0) * 100) / 100;
-  if (/^\d{4}-\d\d-\d\d$/.test(day)) {
-    state.history[day] = total;
-    const cents = n => Math.round(n * 100) / 100, both = {};
-    for (const c of chartKeys()) { const r = boughtAndNow(c.game, c.kind); if (r.n) both[c.key] = [cents(r.paid), cents(r.worth)]; }
-    state.kinds = { ...state.kinds, [day]: both };
-  }
+  const today = priced.slice(0, 10), total = Math.round(mine().reduce((s, e) => s + (priceOf(e) ?? 0) * e.q, 0) * 100) / 100;
+  if (!/^\d{4}-\d\d-\d\d$/.test(today)) return;
+  state.history[today] = total;
+  const cents = n => Math.round(n * 100) / 100, both = {};
+  for (const c of chartKeys()) { const r = boughtAndNow(c.game, c.kind); if (r.n) both[c.key] = [cents(r.paid), cents(r.worth)]; }
+  state.kinds = { ...state.kinds, [today]: both };
 }
 const keyOf = e => [e.g, e.p, e.v, e.c].join("|");
 function openEdit(e, id = null) {
@@ -277,22 +272,21 @@ async function drawPast() {
   const item = d.items[`${e.p}|${e.v}`];
   if (!item || editing !== now || $("eprint").value !== e.v) return; // another item was opened meanwhile
   box.hidden = false;
-  const [[hi, hiDay, lo, loDay], row] = item, day = s => new Date(s + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const [[hi, hiDay, lo, loDay], row] = item, full = d => day(d, "numeric");
   const pts = row.map((c, i) => [d.dates[i], c]).filter(p => p[1] != null);
   for (const p of [[hiDay, hi], [loDay, lo]]) if (!pts.some(q => q[0] === p[0])) pts.push(p); // a high or low between the weekly points
   pts.sort((a, b) => a[0] < b[0] ? -1 : 1);
-  $("ehigh").textContent = money(hi / 100); $("ehighd").textContent = day(hiDay);
-  $("elow").textContent = money(lo / 100); $("elowd").textContent = day(loDay);
+  $("ehigh").textContent = money(hi / 100); $("ehighd").textContent = full(hiDay);
+  $("elow").textContent = money(lo / 100); $("elowd").textContent = full(loDay);
   const p = priceOf(e), at = p == null || hi === lo ? null : Math.round((p * 100 - lo) / (hi - lo) * 100);
-  $("enow").textContent = `Since ${day(pts[0][0])}.` + (at == null ? "" : at >= 100 ? " It's at its high now." : at <= 0 ? " It's at its low now." : ` Now ${Math.round((1 - p * 100 / hi) * 100)}% below its high.`);
+  $("enow").textContent = `Since ${full(pts[0][0])}.` + (at == null ? "" : at >= 100 ? " It's at its high now." : at <= 0 ? " It's at its low now." : ` Now ${Math.round((1 - p * 100 / hi) * 100)}% below its high.`);
   const svg = $("epast"); svg.toggleAttribute("hidden", pts.length < 2);
   if (pts.length < 2) return;
   const w = svg.clientWidth, H = svg.clientHeight, t = pts.map(q => Date.parse(q[0])), bottom = H - 24;
   const x = q => 5 + (Date.parse(q[0]) - t[0]) / (t.at(-1) - t[0]) * (w - 10), y = q => hi === lo ? bottom / 2 : bottom - (q[1] - lo) / (hi - lo) * (bottom - 8);
-  const make = (tag, attrs, text) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text) n.textContent = text; return n; };
-  svg.replaceChildren(make("path", { d: pts.map((q, i) => `${i ? "L" : "M"}${x(q).toFixed(1)} ${y(q).toFixed(1)}`).join("") }),
+  svg.replaceChildren(make("path", { d: path(pts.map(q => [x(q), y(q)])) }),
     make("circle", { class: "hi", cx: x([hiDay]), cy: y([hiDay, hi]), r: 5 }), make("circle", { class: "lo", cx: x([loDay]), cy: y([loDay, lo]), r: 5 }),
-    make("text", { x: 0, y: H - 4 }, day(pts[0][0])), make("text", { x: w, y: H - 4, "text-anchor": "end" }, day(pts.at(-1)[0])));
+    make("text", { x: 0, y: H - 4 }, full(pts[0][0])), make("text", { x: w, y: H - 4, "text-anchor": "end" }, full(pts.at(-1)[0])));
 }
 $("eprint").onchange = editPrice;
 $("ecancel").onclick = () => $("edit").close();
@@ -334,19 +328,16 @@ const b64 = s => { let r = ""; for (const b of new TextEncoder().encode(s)) r +=
 const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0)));
 const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history), kinds: sorted(s.kinds || {}), rules: s.rules }, null, 1);
 const sorted = o => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1));
-function merge(a, b) { // the newest change to each card wins
+function merge(a, b) { // a: this device, b: GitHub. The newest change to each card wins; past daily values come from GitHub
   const entries = { ...a.entries };
   for (const [k, e] of Object.entries(b.entries || {})) if (!entries[k] || e.u > entries[k].u) entries[k] = e;
   const rules = (b.rules?.u || 0) > (a.rules?.u || 0) ? b.rules : a.rules;
-  return { entries, history: { ...b.history, ...a.history }, kinds: { ...b.kinds, ...a.kinds }, rules };
+  return { entries, history: { ...a.history, ...b.history }, kinds: { ...a.kinds, ...b.kinds }, rules };
 }
-async function github(method, body) {
-  const res = await fetch(`https://api.github.com/repos/${conf.repo}/contents/collection.json`, {
-    method, cache: "no-store", body: body && JSON.stringify(body),
-    headers: { Authorization: `Bearer ${conf.token}`, Accept: "application/vnd.github+json" }
-  });
-  return res;
-}
+const github = (method, body, path = "contents/collection.json") => fetch(`https://api.github.com/repos/${conf.repo}${path && "/" + path}`, {
+  method, cache: "no-store", body: body && JSON.stringify(body),
+  headers: { Authorization: `Bearer ${conf.token}`, Accept: "application/vnd.github+json" }
+});
 let syncing = false, again = false, timer;
 function queueSync() { if (conf) { clearTimeout(timer); timer = setTimeout(sync, 1200); } }
 function status(short, long = "") { $("sync").textContent = short; $("syncmsg").textContent = long; }
@@ -358,10 +349,18 @@ async function sync() {
     for (let n = 0; ; n++) {
       const res = await github("GET");
       let sha, remote = "";
-      if (res.ok) { const f = await res.json(); sha = f.sha; remote = unb64(f.content); }
+      if (res.ok) { 
+        let f = await res.json(); sha = f.sha;
+        if (f.encoding === "none") { // over 1 MB, GitHub sends the content separately
+          const blob = await github("GET", null, `git/blobs/${sha}`);
+          if (!blob.ok) throw blob.status;
+          f = await blob.json();
+        }
+        remote = unb64(f.content);
+      }
       else if (res.status !== 404) throw res.status;
       else {
-        const repo = await fetch(`https://api.github.com/repos/${conf.repo}`, { cache: "no-store", headers: { Authorization: `Bearer ${conf.token}` } });
+        const repo = await github("GET", null, "");
         if (!repo.ok) throw repo.status;
         if (!(await repo.json()).private) throw "public";
       }
