@@ -11,6 +11,7 @@ const store = {
 //          quantity 0 is a card being watched, not owned
 //          a removed card is {d: 1, u}, so that the removal syncs too
 // history: day -> total value
+// kinds: day -> {card: [paid, worth], sealed: [paid, worth]}, for the welcome graphs
 // rules: {pct: alert on moves this big, u}
 let state = store.get("state", { entries: {}, history: {} });
 let conf = store.get("sync", null);
@@ -88,6 +89,9 @@ function drawHeader() {
   }
   $("sub").textContent = bits.join(" · ");
   drawChart();
+  $("wtotal").textContent = $("total").textContent;
+  $("wmove").textContent = loaded && Math.abs(move) >= .005 ? `${signed(move)} since the last update` : "";
+  drawWelcomeChart();
   return { total };
 }
 function drawChart() {
@@ -102,6 +106,41 @@ function drawChart() {
   path.setAttribute("d", v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join(""));
   const label = (txt, px, anchor) => { const e = document.createElementNS(NS, "text"); e.textContent = txt; e.setAttribute("x", px); e.setAttribute("y", 92); e.setAttribute("text-anchor", anchor); return e; };
   svg.replaceChildren(path, label(`${day(pts[0][0])}, ${money(v[0])}`, 0, "start"), label(day(pts.at(-1)[0]), w, "end"));
+}
+function boughtAndNow(kind) { // only what has both a price paid and a market price, so the two can be compared
+  const r = { paid: 0, worth: 0, n: 0, skipped: 0, all: 0 };
+  for (const e of mine()) {
+    if (!e.q || kindOf(e) !== kind) continue;
+    const p = priceOf(e); r.all += (p ?? 0) * e.q;
+    if (e.paid == null || p == null) { r.skipped += e.q; continue; }
+    r.n += e.q; r.paid += e.paid * e.q; r.worth += p * e.q;
+  }
+  return r;
+}
+function drawWelcomeChart() {
+  for (const box of document.querySelectorAll("#charts section")) {
+    const kind = box.dataset.kind, r = boughtAndNow(kind), [now, gain, svg, note] = [".now", ".gain", "svg", ".note"].map(q => box.querySelector(q));
+    const diff = r.worth - r.paid, word = kind === "card" ? "card" : "sealed item";
+    now.textContent = loaded ? money(r.all) : "…";
+    gain.className = "gain " + (diff < 0 ? "down" : "up");
+    gain.textContent = loaded && r.n ? `${Math.abs(diff) < .005 ? "Even with" : signed(diff) + (r.paid ? ` (${Math.round(Math.abs(diff) / r.paid * 100)}%)` : "") + " vs."} what you paid` : "";
+    note.textContent = !loaded ? "" : !r.n ? (r.skipped ? "Open an item and enter what you paid to see its graph." : `No ${word}s yet.`)
+      : r.skipped ? `Graph leaves out ${r.skipped} ${word}${r.skipped === 1 ? "" : "s"} with no price paid or no market price.` : "";
+    svg.toggleAttribute("hidden", !loaded || !r.n);
+    if (!loaded || !r.n || !svg.clientWidth) continue;
+    svg.style.color = `var(--${diff < 0 ? "down" : "up"})`;
+    // first point: what you paid. Then one point per daily update: [paid, worth]
+    const days = Object.entries(state.kinds || {}).filter(([, d]) => d[kind]).sort(([a], [b]) => a < b ? -1 : 1).map(([d, v]) => [d, ...v[kind]]);
+    if (!days.length) days.push([priced.slice(0, 10), r.paid, r.worth]);
+    const worth = [days[0][1], ...days.map(d => d[2])], paid = [days[0][1], ...days.map(d => d[1])], last = worth.length - 1;
+    const w = svg.clientWidth, H = svg.clientHeight, top = 10, bottom = H - 28, all = [...worth, ...paid], lo = Math.min(...all), hi = Math.max(...all);
+    const x = i => 6 + i / last * (w - 12), y = n => hi === lo ? (top + bottom) / 2 : bottom - (n - lo) / (hi - lo) * (bottom - top);
+    const make = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; return e; };
+    const path = v => v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join("");
+    svg.replaceChildren(make("path", { class: "paid", d: path(paid) }), make("path", { class: "line", d: path(worth) }),
+      make("circle", { class: "dot", cx: x(0), cy: y(worth[0]), r: 4 }), make("circle", { class: "dot", cx: x(last), cy: y(worth[last]), r: 5 }),
+      make("text", { x: 0, y: H - 4 }, `Bought ${money(worth[0])}`), make("text", { x: w, y: H - 4, "text-anchor": "end" }, `Now ${money(worth[last])}`));
+  }
 }
 const matches = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.includes(w));
 
@@ -178,7 +217,12 @@ function commit() {
 function recordValue() {
   if (!loaded || !Object.keys(state.entries).length) return;
   const day = priced.slice(0, 10), total = Math.round(mine().reduce((s, e) => s + (priceOf(e) ?? 0) * e.q, 0) * 100) / 100;
-  if (/^\d{4}-\d\d-\d\d$/.test(day)) state.history[day] = total;
+  if (/^\d{4}-\d\d-\d\d$/.test(day)) {
+    state.history[day] = total;
+    const cents = n => Math.round(n * 100) / 100, both = {};
+    for (const k of ["card", "sealed"]) { const r = boughtAndNow(k); if (r.n) both[k] = [cents(r.paid), cents(r.worth)]; }
+    state.kinds = { ...state.kinds, [day]: both };
+  }
 }
 const keyOf = e => [e.g, e.p, e.v, e.c].join("|");
 function openEdit(e, id = null) {
@@ -234,13 +278,13 @@ function toast(text, before) {
 /* ---------- sync through a private GitHub repository ---------- */
 const b64 = s => { let r = ""; for (const b of new TextEncoder().encode(s)) r += String.fromCharCode(b); return btoa(r); };
 const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0)));
-const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history), rules: s.rules }, null, 1);
+const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history), kinds: sorted(s.kinds || {}), rules: s.rules }, null, 1);
 const sorted = o => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1));
 function merge(a, b) { // the newest change to each card wins
   const entries = { ...a.entries };
   for (const [k, e] of Object.entries(b.entries || {})) if (!entries[k] || e.u > entries[k].u) entries[k] = e;
   const rules = (b.rules?.u || 0) > (a.rules?.u || 0) ? b.rules : a.rules;
-  return { entries, history: { ...b.history, ...a.history }, rules };
+  return { entries, history: { ...b.history, ...a.history }, kinds: { ...b.kinds, ...a.kinds }, rules };
 }
 async function github(method, body) {
   const res = await fetch(`https://api.github.com/repos/${conf.repo}/contents/collection.json`, {
@@ -320,15 +364,27 @@ $("file").onchange = async () => {
     const before = structuredClone(state.entries), now = Date.now();
     for (const [k, e] of Object.entries(d.entries)) if (!e.d) state.entries[k] = { ...e, u: now };
     state.history = { ...d.history, ...state.history };
+    state.kinds = { ...d.kinds, ...state.kinds };
     if (d.rules) state.rules = { ...d.rules, u: now };
     commit(); toast("Backup restored", before);
   } catch { notice("That file isn't a backup from this app."); }
   $("file").value = "";
 };
 
-/* ---------- falling code behind the total ---------- */
-{
-  const cv = $("rain"), cx = cv.getContext("2d"), cell = 16, still = matchMedia("(prefers-reduced-motion: reduce)");
+/* ---------- welcome page: #portfolio opens the portfolio, so Back returns here ---------- */
+const atHome = () => location.hash !== "#portfolio";
+function showPage() {
+  const home = atHome();
+  $("welcome").hidden = !home; document.body.classList.toggle("home", home);
+  document.querySelector("header").inert = document.querySelector("main").inert = home;
+  if (!home) scrollTo(0, 0);
+  drawChart(); drawWelcomeChart();
+}
+addEventListener("hashchange", showPage);
+
+/* ---------- falling code ---------- */
+for (const cv of document.querySelectorAll(".rain")) {
+  const cx = cv.getContext("2d"), cell = 16, still = matchMedia("(prefers-reduced-motion: reduce)");
   const glyphs = "アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789$#+";
   let drops = [], w = 0, h = 0;
   const size = () => {
@@ -346,7 +402,7 @@ $("file").onchange = async () => {
     });
   };
   new ResizeObserver(size).observe(cv);
-  setInterval(() => { if (!document.hidden && !still.matches) step(); }, 90);
+  setInterval(() => { if (!document.hidden && !still.matches && (cv.closest("#welcome") !== null) === atHome()) step(); }, 90);
 }
 
 /* ---------- start ---------- */
@@ -357,9 +413,10 @@ $("game").onchange = $("kind").onchange = $("sort").onchange = () => { shown.min
 $("find").oninput = $("findgame").onchange = () => { clearTimeout(typing); typing = setTimeout(() => { shown.find = PAGE; drawFind(); }, 150); };
 $("more1").onclick = () => { shown.mine += PAGE; drawMine(); };
 $("more2").onclick = () => { shown.find += PAGE; drawFind(); };
-addEventListener("resize", drawChart);
+addEventListener("resize", () => { drawChart(); drawWelcomeChart(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
 if (conf) { $("repo").value = conf.repo; $("token").value = conf.token; }
+showPage();
 draw();
 loadCatalog().then(() => { recordValue(); store.set("state", state); draw(); sync(); });
 navigator.serviceWorker?.register("sw.js").catch(() => { });

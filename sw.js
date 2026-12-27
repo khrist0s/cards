@@ -7,7 +7,7 @@ self.addEventListener("fetch", e => {
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const res = await fetch(e.request);
+      const res = await fetch(new Request(e.request.url, { cache: "no-cache" })); // always ask for the latest
       if (res.ok) e.waitUntil(cache.put(e.request, res.clone()));
       return res;
     } catch (err) {
