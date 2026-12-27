@@ -96,15 +96,15 @@ function drawHeader() {
   }
   $("total").textContent = loaded ? money(total) : "…";
   const both = loaded && kinds.card.n && kinds.sealed.n, worth = k => both ? ` (${money(k.worth)})` : "";
-  const bits = [];
+  const bits = [], moves = [];
   if (kinds.card.n || !kinds.sealed.n) bits.push(`${kinds.card.n} card${kinds.card.n === 1 ? "" : "s"}${worth(kinds.card)}`);
   if (kinds.sealed.n) bits.push(`${kinds.sealed.n} sealed${worth(kinds.sealed)}`);
   if (loaded) {
-    if (Math.abs(move) >= .005) bits.push(`${signed(move)} since the last update`);
-    if (paid) bits.push(Math.abs(paidWorth - paid) < .005 ? "even with what you paid" : `${signed(paidWorth - paid)} vs. what you paid`);
+    if (Math.abs(move) >= .005) moves.push([move, `${signed(move)} since the last update`]);
+    if (paid) moves.push([paidWorth - paid, Math.abs(paidWorth - paid) < .005 ? "Even with what you paid" : `${signed(paidWorth - paid)} vs. what you paid`]);
     if (none) bits.push(`${none} without a price`);
   }
-  $("sub").textContent = bits.join(" · ");
+  $("sub").replaceChildren(el("span", "", bits.join(" · ")), ...moves.map(([n, text]) => el("span", Math.abs(n) < .005 ? "" : n < 0 ? "down" : "up", text)));
   drawChart();
   drawWelcomeChart();
 }
@@ -192,16 +192,16 @@ function drawStats() {
     if (p != null) { worth += p * e.q; if (old != null) { change += (p - old) * e.q; was += old * e.q; } }
     if (e.paid != null) { invested += e.paid * e.q; paidFor += e.q; if (p != null) { a += e.paid * e.q; b += p * e.q; } }
   }
-  const pl = n => (n < 0 ? "-" : n > 0 ? "+" : "") + money(Math.abs(n)), pct = (n, of) => of ? ` (${pl(n / of * 100).replace("$", "")}%)` : "";
+  const pl = n => Math.abs(n) < .005 ? money(0) : signed(n), pct = (n, of) => `${Math.abs(n / of * 100).toFixed(2)}%`;
   const tone = (id, n, base) => { $(id).className = `${base} ${n < -.005 ? "down" : n > .005 ? "up" : ""}`; };
   $("wday").textContent = pl(change); tone("wday", change, "");
-  $("wdaypct").textContent = was ? `${pct(change, was).slice(2, -1)} since the last update` : "Starts with the next price update";
+  $("wdaypct").textContent = was ? `${pct(change, was)} since the last update` : "Starts with the next price update";
   const at = pricedAt();
-  $("wtime").textContent = at ? `Prices last updated ${new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
+  $("wtime").textContent = at ? `Updated ${new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "";
   $("wpaid").textContent = money(invested);
   $("wpaidnote").textContent = paidFor < count ? `${paidFor} of ${count} items have a price paid` : "";
   $("wtotal").textContent = money(worth);
-  $("wall").textContent = a ? `${pl(b - a)}${pct(b - a, a)} overall` : ""; tone("wall", b - a, "small");
+  $("wall").textContent = a ? `${pl(b - a)} (${pct(b - a, a)}) overall` : ""; tone("wall", b - a, "small");
 }
 const RANGES = { "1Y": [366, "past year"], "6M": [183, "past 6 months"], "3M": [92, "past 3 months"], "1M": [31, "past month"] };
 let range = store.get("range", "1Y");
@@ -286,7 +286,7 @@ function drawMine() {
   } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
     const p = priceOf(e);
     return tile(e.p, e.n, [[e.s, e.no].filter(Boolean).join(" · "), `${e.v}, ${e.c}`, e.q > 1 && `${e.q} copies${p == null ? "" : `, ${money(p)} each`}`, !e.q && "Watching",
-      endsOf(e) && `High ${money(endsOf(e).hi)}`, endsOf(e) && `Low ${money(endsOf(e).lo)}`,
+      endsOf(e) && `High ${money(endsOf(e).hi)} · Low ${money(endsOf(e).lo)}`,
       (e.hi != null || e.lo != null) && `Alert at ${[e.hi, e.lo].filter(x => x != null).map(money).join(" or ")}`],
       p == null ? (loaded ? "No price" : "…") : money(p * (e.q || 1)), Math.round(moveOf(e) * (e.q || 1) * 100) / 100, () => openEdit(e, e.id));
   }));
@@ -394,7 +394,7 @@ function draw() {
   if (view === "collection") drawMine();
   if (view === "add") drawFind();
   $("pct").value = state.rules?.pct || 0;
-  $("about").textContent = `These are TCGplayer market prices, copied once a day by TCGCSV${priced ? ` and last updated ${priced.slice(0, 10)}` : ""}. They don't change with the condition or grade you choose.`;
+  $("about").textContent = `These are TCGplayer market prices, copied once a day by TCGCSV${priced ? ` and last updated ${day(priced.slice(0, 10), "numeric")}` : ""}. They don't change with the condition or grade you choose.`;
 }
 function go(v) { view = v; draw(); scrollTo(0, 0); if (v === "add") $("find").focus(); }
 
@@ -508,7 +508,7 @@ const github = (method, body, path = "contents/collection.json") => fetch(`https
 });
 let syncing = false, again = false, timer;
 function queueSync() { if (conf) { clearTimeout(timer); timer = setTimeout(sync, 1200); } }
-function status(short, long = "") { $("sync").textContent = short; $("syncmsg").textContent = long; }
+function status(short, long = "") { $("sync").textContent = short; $("sync").className = `plain ${{ Synced: "ok", "Sync problem": "bad" }[short] || ""}`; $("syncmsg").textContent = long; }
 async function sync() {
   if (!conf) return status("Sync off");
   if (syncing) { again = true; return; }
@@ -604,8 +604,8 @@ function showPage() {
   if (over) $(now).scrollTop = 0; else scrollTo(0, 0);
   for (const id of ["edit", "viewer"]) if ($(id).open) $(id).close();
   drawChart(); drawWelcomeChart(); drawGallery(); drawNews();
-  const words = now === "open" ? $("hello") : over && $(now).querySelector(".title");
-  if (words) decode(words);
+  const words = now === "open" ? $("hello") : (over ? $(now) : document).querySelector(over ? ".title" : "header .title");
+  decode(words);
 }
 addEventListener("hashchange", showPage);
 

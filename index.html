@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'self' https://api.github.com;img-src 'self' data: https://tcgplayer-cdn.tcgplayer.com">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#040605">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Portfolio">
 <title>Portfolio</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <section id="open">
@@ -43,8 +43,8 @@
   <canvas class="rain" aria-hidden="true"></canvas>
   <div class="hello">
     <a class="back" href="#home">← Back</a>
-    <p class="title">News</p>
-    <p class="lead">Upcoming releases</p>
+    <div class="brand"><img src="icon-192.png" alt="" width="56" height="56"><p class="title">News</p></div>
+    <p class="label">Upcoming releases</p>
     <div id="skinds" class="chips" role="group" aria-label="Game"></div>
     <div id="slist"></div>
   </div>
@@ -53,26 +53,19 @@
   <canvas class="rain" aria-hidden="true"></canvas>
   <div class="hello">
     <a class="back" href="#portfolio">← Back</a>
-    <p class="title">Gallery</p>
+    <div class="brand"><img src="icon-192.png" alt="" width="56" height="56"><p class="title">Gallery</p></div>
     <div id="gkinds" class="chips" role="group" aria-label="Show"></div>
     <div id="gitems"></div>
   </div>
 </section>
+<canvas class="rain" id="code" aria-hidden="true"></canvas>
 <header>
-  <canvas class="rain" aria-hidden="true"></canvas>
   <div class="wrap">
     <div class="top">
       <a class="back" href="#portfolio">← Back</a>
-      <h1>Inventory</h1>
-      <button id="sync" type="button">Sync off</button>
+      <button id="sync" class="plain" type="button">Sync off</button>
     </div>
-    <div class="worth">
-      <div>
-        <p id="total">$0.00</p>
-        <p id="sub"></p>
-      </div>
-      <div id="chartbox" hidden><svg id="chart" class="plot" role="img" aria-label="Collection value over the past year"></svg><p id="chartsay"></p></div>
-    </div>
+    <div class="brand"><img src="icon-192.png" alt="" width="56" height="56"><h1 class="title">Inventory</h1></div>
     <nav>
       <button data-view="collection" type="button">Inventory</button>
       <button data-view="add" type="button">Add Product</button>
@@ -84,7 +77,11 @@
   <p id="notice" role="status" hidden></p>
 
   <section id="collection">
-    <div id="alerts" hidden><h2>Price alerts</h2><div id="hits"></div></div>
+    <div class="panel lead" id="worth">
+      <div><p class="label">Market value</p><p id="total">$0.00</p><p id="sub"></p></div>
+      <div id="chartbox" hidden><svg id="chart" class="plot" role="img" aria-label="Collection value over the past year"></svg><p id="chartsay"></p></div>
+    </div>
+    <div id="alerts" class="panel" hidden><h2>Price alerts</h2><div id="hits"></div></div>
     <div class="bar">
       <input id="filter" type="search" placeholder="Search inventory" aria-label="Search inventory">
       <select id="game" aria-label="Game"></select>
@@ -112,30 +109,38 @@
   </section>
 
   <section id="settings" hidden>
-    <h2>Sync between phone and desktop</h2>
-    <p>Enter the same two things on each device. They're saved only on that device.</p>
-    <form id="syncform">
-      <label>Private data repository
-        <input id="repo" placeholder="your-name/card-data" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
-      <label>GitHub token
-        <input id="token" type="password" autocomplete="off" required></label>
-      <div class="row"><button type="submit">Connect</button><button id="disconnect" class="plain" type="button">Disconnect</button></div>
-      <p id="syncmsg" class="hint" role="status"></p>
-    </form>
-    <h2>Price alerts</h2>
-    <p>Set a price on any card from its own page. You can also be told when any of your cards moves a lot between daily updates.</p>
-    <label class="gap">Alert me about big moves
-      <select id="pct"><option value="0">Off</option><option value="10">10% or more</option><option value="20">20% or more</option><option value="30">30% or more</option><option value="50">50% or more</option></select></label>
-    <p class="hint">Changes under $1 are ignored.</p>
-    <h2>Backup</h2>
-    <div class="row">
-      <button id="csv" class="plain" type="button">Export spreadsheet</button>
-      <button id="json" class="plain" type="button">Export backup</button>
-      <button id="restore" class="plain" type="button">Restore backup</button>
-      <input id="file" type="file" accept=".json,application/json" hidden>
+    <div class="panel">
+      <h2>Sync between phone and desktop</h2>
+      <p>Enter the same two things on each device. They're saved only on that device.</p>
+      <form id="syncform">
+        <label>Private data repository
+          <input id="repo" placeholder="your-name/card-data" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+        <label>GitHub token
+          <input id="token" type="password" autocomplete="off" required></label>
+        <div class="row"><button type="submit">Connect</button><button id="disconnect" class="plain" type="button">Disconnect</button></div>
+        <p id="syncmsg" class="hint" role="status"></p>
+      </form>
     </div>
-    <h2>About the prices</h2>
-    <p id="about"></p>
+    <div class="panel">
+      <h2>Price alerts</h2>
+      <p>Set a price on any card from its own page. You can also be told when any of your cards moves a lot between daily updates.</p>
+      <label class="gap">Alert me about big moves
+        <select id="pct"><option value="0">Off</option><option value="10">10% or more</option><option value="20">20% or more</option><option value="30">30% or more</option><option value="50">50% or more</option></select></label>
+      <p class="hint">Changes under $1 are ignored.</p>
+    </div>
+    <div class="panel">
+      <h2>Backup</h2>
+      <div class="row">
+        <button id="csv" class="plain" type="button">Export spreadsheet</button>
+        <button id="json" class="plain" type="button">Export backup</button>
+        <button id="restore" class="plain" type="button">Restore backup</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>About the prices</h2>
+      <p id="about"></p>
+    </div>
   </section>
 </main>
 
@@ -169,6 +174,6 @@
   <div class="row"><button id="vprev" class="plain" type="button" aria-label="Previous">←</button><button id="vnext" class="plain" type="button" aria-label="Next">→</button></div>
 </dialog>
 <div id="toast" role="status" hidden><span></span> <button type="button">Undo</button></div>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
