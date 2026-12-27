@@ -206,7 +206,7 @@ async function drawGroup(box, { game, kind }) {
   const x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * (w - 6), y = n => hi === lo ? H / 2 : bottom - (n - lo) / (hi - lo) * (bottom - 16);
   const line = path(v.map((n, i) => [x(i), y(n)]));
   svg.style.color = `var(--${down ? "down" : "up"})`;
-  const dot = make("circle", { class: "dot", cx: x(v.length - 1), cy: y(v.at(-1)), r: 5 }), mark = make("path", { class: "mark" });
+  const dot = make("circle", { class: "dot", cx: x(v.length - 1), cy: y(v.at(-1)), r: 5 }), mark = make("path", { class: "mark2" });
   svg.replaceChildren(make("path", { class: "fill", d: `${line}L${x(v.length - 1)} ${H}L0 ${H}Z` }), mark, make("path", { class: "line", d: line }), dot);
   if (paid != null) svg.append(make("path", { class: "paid", d: `M0 ${y(paid)}H${w}` }), make("text", { x: 0, y: y(paid) - 6 }, `Bought in @ ${money(paid)}`));
   const rest = () => {
@@ -563,14 +563,29 @@ function showPage() {
   if (over) $(now).scrollTop = 0; else scrollTo(0, 0);
   for (const id of ["edit", "viewer"]) if ($(id).open) $(id).close();
   drawChart(); drawWelcomeChart(); drawGallery(); drawNews();
+  const words = now === "open" ? $("hello") : over && $(now).querySelector(".title");
+  if (words) decode(words);
 }
 addEventListener("hashchange", showPage);
 
 /* ---------- falling code ---------- */
+const glyphs = "アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789$#+", glyph = () => glyphs[Math.floor(Math.random() * glyphs.length)];
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+function decode(e) { // the words start as code and settle letter by letter
+  const text = e.dataset.text ??= e.textContent, start = Date.now();
+  clearInterval(e.timer); e.textContent = text;
+  if (still.matches) return;
+  e.setAttribute("aria-label", text);
+  const tick = () => {
+    const done = Math.floor((Date.now() - start) / 80) - 2;
+    e.textContent = [...text].map((c, i) => i < done || c === " " ? c : i < done + 5 ? glyph() : "\u00a0").join("");
+    if (done >= text.length) { clearInterval(e.timer); e.textContent = text; }
+  };
+  tick(); e.timer = setInterval(tick, 45);
+}
 for (const cv of document.querySelectorAll(".rain")) {
-  const cx = cv.getContext("2d"), cell = 16, still = matchMedia("(prefers-reduced-motion: reduce)");
-  const glyphs = "アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789$#+";
-  let drops = [], w = 0, h = 0;
+  const cx = cv.getContext("2d"), cell = 16;
+  let drops = [], heads = [], w = 0, h = 0;
   const size = () => {
     if (cv.clientWidth === w && cv.clientHeight === h) return;
     w = cv.width = cv.clientWidth; h = cv.height = cv.clientHeight;
@@ -579,10 +594,11 @@ for (const cv of document.querySelectorAll(".rain")) {
   };
   const step = () => {
     cx.fillStyle = "#00000026"; cx.fillRect(0, 0, w, h);
-    cx.font = `${cell - 2}px monospace`; cx.fillStyle = "#00ff5a";
-    drops.forEach((y, i) => {
-      cx.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], i * cell, y * cell);
-      drops[i] = y * cell > h && Math.random() > .96 ? 0 : y + 1;
+    cx.font = `${cell - 2}px monospace`;
+    drops.forEach((y, i) => { // a white leading letter that turns green once the next one falls
+      if (heads[i]) { cx.fillStyle = "#000"; cx.fillRect(i * cell, (y - 2) * cell + 3, cell, cell); cx.fillStyle = "#00f060"; cx.fillText(heads[i], i * cell, (y - 1) * cell); }
+      heads[i] = glyph(); cx.fillStyle = "#e9fff1"; cx.fillText(heads[i], i * cell, y * cell);
+      if (y * cell > h && Math.random() > .96) { drops[i] = 0; heads[i] = ""; } else drops[i] = y + 1;
     });
   };
   new ResizeObserver(size).observe(cv);
@@ -601,6 +617,7 @@ $("more2").onclick = () => { shown.find += PAGE; drawFind(); };
 addEventListener("resize", () => { drawChart(); drawWelcomeChart(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { sync(); refresh(); } });
 if (conf) { $("repo").value = conf.repo; $("token").value = conf.token; }
+document.addEventListener("touchstart", () => { }, { passive: true }); // lets buttons light up when tapped on iPhone
 showPage();
 draw();
 loadCatalog().then(() => { recordValue(); store.set("state", state); draw(); sync(); loadReleases(); });
