@@ -11,7 +11,6 @@ const store = {
 //          quantity 0 is a card being watched, not owned
 //          a removed card is {d: 1, u}, so that the removal syncs too
 // history: day -> total value
-// kinds: day -> {"onepiece-sealed": [paid, worth], ...}, for the welcome graphs
 // rules: {pct: alert on moves this big, u}
 let state = store.get("state", { entries: {}, history: {} });
 let conf = store.get("sync", null);
@@ -116,7 +115,7 @@ function boughtAndNow(game, kind) { // only what has both a price paid and a mar
   }
   return r;
 }
-const chartKeys = () => [...games].reverse().flatMap(g => [["sealed", "sealed"], ["card", "single cards"]].map(([kind, label]) => ({ game: g.id, kind, key: `${g.id}-${kind}`, title: `${g.name} ${label}` })));
+const chartKeys = () => [...games].reverse().flatMap(g => [["sealed", "sealed"], ["card", "single cards"]].map(([kind, label]) => ({ game: g.id, kind, title: `${g.name} ${label}` })));
 function drawStats() {
   if (!loaded) return;
   let change = 0, was = 0, worth = 0, invested = 0, paidFor = 0, count = 0, a = 0, b = 0;
@@ -136,36 +135,79 @@ function drawStats() {
   $("wtotal").textContent = money(worth);
   $("wall").textContent = a ? `${pl(b - a)}${pct(b - a, a)} overall` : ""; tone("wall", b - a, "small");
 }
+const RANGES = { "1Y": [366, "past year"], "6M": [183, "past 6 months"], "3M": [92, "past 3 months"], "1M": [31, "past month"] };
+let range = store.get("range", "1Y");
+if (!RANGES[range]) range = "1Y";
+const pastFiles = {};
+const loadPast = e => { // the small history file that holds this item
+  const file = `data/history/${e.g}-${e.p % 100}.json`;
+  return pastFiles[file] ??= fetch(file, { cache: "no-cache" }).then(r => { if (!r.ok) throw r.status; return r.json(); }).catch(x => { delete pastFiles[file]; throw x; });
+};
+// What the items owned now were worth on each day: {points: [[day, dollars]], held: items with no price yet when the graph starts}
+async function pastWorth(items) {
+  const files = await Promise.all(items.map(loadPast)), sums = {};
+  const today = priced.slice(0, 10), start = new Date(Date.parse(today) - RANGES[range][0] * 864e5).toISOString().slice(0, 10);
+  const days = files[0].dates.filter(d => d >= start && d <= today);
+  let held = 0;
+  items.forEach((e, i) => {
+    const row = files[i].items[`${e.p}|${e.v}`]?.[1] ?? [], price = Object.fromEntries(files[i].dates.map((d, n) => [d, row[n]]).filter(p => p[1] != null));
+    const known = Object.keys(price).sort(), now = priceOf(e) * 100;
+    let last = price[known.filter(d => d <= days[0]).at(-1)];
+    if (last == null) { held += e.q; last = known.length ? price[known[0]] : now; } // not out yet: held at its first price, so its release isn't mistaken for a gain
+    for (const d of days) { last = d === today ? now : price[d] ?? last; sums[d] = (sums[d] || 0) + last * e.q / 100; }
+  });
+  return { points: days.map(d => [d, sums[d]]), held };
+}
 function drawWelcomeChart() {
   drawStats();
   const list = chartKeys(), holder = $("charts");
+  for (const b of $("range").children) b.setAttribute("aria-pressed", b.textContent === range);
   if (holder.children.length !== list.length) holder.replaceChildren(...list.map(c => {
-    const box = el("section"), svg = make("svg", { role: "img", "aria-label": `${c.title}, from what you paid to the market price` });
-    box.append(el("h2", "", c.title), el("p", "now"), el("p", "gain"), svg, el("p", "span"), el("p", "note")); return box;
+    const box = el("section"), svg = make("svg", { role: "img", "aria-label": `${c.title}, value over time` });
+    box.append(el("h2", "", c.title), el("p", "now"), el("p", "gain"), svg, el("p", "span"), el("p", "move"), el("p", "note")); return box;
   }));
-  for (const [i, box] of [...holder.children].entries()) {
-    const { game, kind, key } = list[i], r = boughtAndNow(game, kind), [now, gain, svg, note] = [".now", ".gain", "svg", ".note"].map(q => box.querySelector(q));
-    const diff = r.worth - r.paid, word = kind === "card" ? "card" : "sealed item";
-    now.textContent = loaded ? money(r.all) : "…";
-    gain.className = "gain " + (diff < 0 ? "down" : "up");
-    gain.textContent = loaded && r.n ? `${Math.abs(diff) < .005 ? "Even with" : signed(diff) + (r.paid ? ` (${Math.round(Math.abs(diff) / r.paid * 100)}%)` : "") + " vs."} what you paid` : "";
-    note.textContent = !loaded ? "" : !r.n ? (r.skipped ? "Open an item and enter what you paid to see its graph." : "Nothing here yet.")
-      : r.skipped ? `Graph leaves out ${r.skipped} ${word}${r.skipped === 1 ? "" : "s"} with no price paid or no market price.` : "";
-    svg.toggleAttribute("hidden", !loaded || !r.n);
-    const ends = box.querySelector(".span"); ends.replaceChildren();
-    if (!loaded || !r.n || !svg.clientWidth) continue;
-    ends.append(el("span", "", `Bought in @ ${money(r.paid)}`), el("span", "", `Market price ${money(r.worth)}`));
-    svg.style.color = `var(--${diff < 0 ? "down" : "up"})`;
-    // first point: what you paid. Then one point per daily update: [paid, worth]
-    const days = Object.entries(state.kinds || {}).filter(([, d]) => d[key]).sort(([a], [b]) => a < b ? -1 : 1).map(([d, v]) => [d, ...v[key]]);
-    if (!days.length) days.push([priced.slice(0, 10), r.paid, r.worth]);
-    const worth = [days[0][1], ...days.map(d => d[2])], paid = [days[0][1], ...days.map(d => d[1])], last = worth.length - 1;
-    const w = svg.clientWidth, H = svg.clientHeight, top = 10, bottom = H - 10, all = [...worth, ...paid], lo = Math.min(...all), hi = Math.max(...all);
-    const x = i => 6 + i / last * (w - 12), y = n => hi === lo ? (top + bottom) / 2 : bottom - (n - lo) / (hi - lo) * (bottom - top);
-    const line = v => path(v.map((n, i) => [x(i), y(n)]));
-    svg.replaceChildren(make("path", { class: "paid", d: line(paid) }), make("path", { class: "line", d: line(worth) }),
-      make("circle", { class: "dot", cx: x(0), cy: y(worth[0]), r: 4 }), make("circle", { class: "dot", cx: x(last), cy: y(worth[last]), r: 5 }));
-  }
+  if (loaded) [...holder.children].forEach((box, i) => drawGroup(box, list[i]));
+}
+async function drawGroup(box, { game, kind }) {
+  const r = boughtAndNow(game, kind), [now, gain, svg, ends, move, note] = ["now", "gain", "svg", "span", "move", "note"].map(q => box.querySelector(q === "svg" ? q : "." + q));
+  const diff = r.worth - r.paid, turn = box.turn = {}; // turn: a newer drawing of this graph replaces an older one still loading
+  now.textContent = money(r.all);
+  gain.className = "gain " + (diff < 0 ? "down" : "up");
+  gain.textContent = r.n ? `${Math.abs(diff) < .005 ? "Even with" : signed(diff) + (r.paid ? ` (${Math.round(Math.abs(diff) / r.paid * 100)}%)` : "") + " vs."} what you paid` : "";
+  const items = mine().filter(e => e.q && e.g === game && kindOf(e) === kind && priceOf(e) != null);
+  svg.toggleAttribute("hidden", !items.length);
+  if (!items.length) { ends.replaceChildren(); move.textContent = ""; note.textContent = "Nothing here yet."; return; }
+  if (!svg.clientWidth) return;
+  let past;
+  try { past = await pastWorth(items); } catch { if (box.turn === turn) note.textContent = "The price history couldn't be loaded. Check your connection."; return; }
+  if (box.turn !== turn) return;
+  const { points, held } = past, paid = r.n && !r.skipped ? r.paid : null; // the bought-in line only fits when every item has a price paid
+  const notes = [];
+  if (r.skipped) notes.push(`Add what you paid for ${r.skipped} more to see your bought in @ line.`);
+  if (held) notes.push(`${held} ${held === 1 ? "item is" : "items are"} newer than this graph, so ${held === 1 ? "it counts" : "they count"} at the first known price until release.`);
+  note.textContent = notes.join(" ");
+  if (points.length < 2) { svg.replaceChildren(); ends.replaceChildren(); move.textContent = "Not enough price history yet."; return; }
+  const v = points.map(p => p[1]), t = points.map(p => Date.parse(p[0])), change = v.at(-1) - v[0], down = change < -.005;
+  const w = svg.clientWidth, H = svg.clientHeight, all = paid == null ? v : [...v, paid], lo = Math.min(...all), hi = Math.max(...all), bottom = H - 8;
+  const x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * (w - 6), y = n => hi === lo ? H / 2 : bottom - (n - lo) / (hi - lo) * (bottom - 16);
+  const line = path(v.map((n, i) => [x(i), y(n)]));
+  svg.style.color = `var(--${down ? "down" : "up"})`;
+  const dot = make("circle", { class: "dot", cx: x(v.length - 1), cy: y(v.at(-1)), r: 5 }), mark = make("path", { class: "mark" });
+  svg.replaceChildren(make("path", { class: "fill", d: `${line}L${x(v.length - 1)} ${H}L0 ${H}Z` }), mark, make("path", { class: "line", d: line }), dot);
+  if (paid != null) svg.append(make("path", { class: "paid", d: `M0 ${y(paid)}H${w}` }), make("text", { x: 0, y: y(paid) - 6 }, `Bought in @ ${money(paid)}`));
+  const rest = () => {
+    ends.replaceChildren(el("span", "", `${day(points[0][0], "numeric")}: ${money(v[0])}`), el("span", "", `Market price ${money(v.at(-1))}`));
+    mark.setAttribute("d", ""); dot.setAttribute("cx", x(v.length - 1)); dot.setAttribute("cy", y(v.at(-1)));
+  };
+  svg.onpointermove = svg.onpointerdown = ev => { // slide along the graph to read any day
+    const at = ev.clientX - svg.getBoundingClientRect().left, i = t.reduce((best, _, n) => Math.abs(x(n) - at) < Math.abs(x(best) - at) ? n : best, 0);
+    ends.replaceChildren(el("span", "", day(points[i][0], "numeric")), el("span", "", money(v[i])));
+    mark.setAttribute("d", `M${x(i)} 0V${H}`); dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(v[i]));
+  };
+  svg.onpointerleave = svg.onpointercancel = rest;
+  rest();
+  move.className = "move " + (down ? "down" : change > .005 ? "up" : "");
+  move.textContent = Math.abs(change) < .005 ? `No change over the ${RANGES[range][1]}` : `${signed(change)}${v[0] ? ` (${Math.round(Math.abs(change) / v[0] * 100)}%)` : ""} over the ${RANGES[range][1]}`;
 }
 const matches = (text, q) => q.toLowerCase().split(/\s+/).every(w => text.includes(w));
 
@@ -244,9 +286,6 @@ function recordValue() {
   const today = priced.slice(0, 10), total = Math.round(mine().reduce((s, e) => s + (priceOf(e) ?? 0) * e.q, 0) * 100) / 100;
   if (!/^\d{4}-\d\d-\d\d$/.test(today)) return;
   state.history[today] = total;
-  const cents = n => Math.round(n * 100) / 100, both = {};
-  for (const c of chartKeys()) { const r = boughtAndNow(c.game, c.kind); if (r.n) both[c.key] = [cents(r.paid), cents(r.worth)]; }
-  state.kinds = { ...state.kinds, [today]: both };
 }
 const keyOf = e => [e.g, e.p, e.v, e.c].join("|");
 function openEdit(e, id = null) {
@@ -265,13 +304,11 @@ function editPrice() {
   $("eprice").textContent = p == null ? "No market price" : `Market price ${money(p)}`;
   drawPast();
 }
-const pastFiles = {};
 async function drawPast() {
-  const now = editing, e = { ...now.e, v: $("eprint").value }, box = $("past"), file = `data/history/${e.g}-${e.p % 100}.json`;
+  const now = editing, e = { ...now.e, v: $("eprint").value }, box = $("past");
   box.hidden = true;
   let d;
-  try { d = await (pastFiles[file] ??= fetch(file, { cache: "no-cache" }).then(r => { if (!r.ok) throw r.status; return r.json(); })); }
-  catch { delete pastFiles[file]; return; }
+  try { d = await loadPast(e); } catch { return; }
   const item = d.items[`${e.p}|${e.v}`];
   if (!item || editing !== now || $("eprint").value !== e.v) return; // another item was opened meanwhile
   box.hidden = false;
@@ -329,13 +366,13 @@ function toast(text, before) {
 /* ---------- sync through a private GitHub repository ---------- */
 const b64 = s => { let r = ""; for (const b of new TextEncoder().encode(s)) r += String.fromCharCode(b); return btoa(r); };
 const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0)));
-const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history), kinds: sorted(s.kinds || {}), rules: s.rules }, null, 1);
+const tidy = s => JSON.stringify({ entries: sorted(s.entries), history: sorted(s.history), rules: s.rules }, null, 1);
 const sorted = o => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1));
 function merge(a, b) { // a: this device, b: GitHub. The newest change to each card wins; past daily values come from GitHub
   const entries = { ...a.entries };
   for (const [k, e] of Object.entries(b.entries || {})) if (!entries[k] || e.u > entries[k].u) entries[k] = e;
   const rules = (b.rules?.u || 0) > (a.rules?.u || 0) ? b.rules : a.rules;
-  return { entries, history: { ...a.history, ...b.history }, kinds: { ...a.kinds, ...b.kinds }, rules };
+  return { entries, history: { ...a.history, ...b.history }, rules };
 }
 const github = (method, body, path = "contents/collection.json") => fetch(`https://api.github.com/repos/${conf.repo}${path && "/" + path}`, {
   method, cache: "no-store", body: body && JSON.stringify(body),
@@ -420,7 +457,6 @@ $("file").onchange = async () => {
     const before = structuredClone(state.entries), now = Date.now();
     for (const [k, e] of Object.entries(d.entries)) if (!e.d) state.entries[k] = { ...e, u: now };
     state.history = { ...d.history, ...state.history };
-    state.kinds = { ...d.kinds, ...state.kinds };
     if (d.rules) state.rules = { ...d.rules, u: now };
     commit(); toast("Backup restored", before);
   } catch { notice("That file isn't a backup from this app."); }
@@ -465,6 +501,7 @@ for (const cv of document.querySelectorAll(".rain")) {
 
 /* ---------- start ---------- */
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.view));
+for (const b of $("range").children) b.onclick = () => { range = b.textContent; store.set("range", range); drawWelcomeChart(); };
 let typing;
 $("filter").oninput = () => { shown.mine = PAGE; drawMine(); };
 $("game").onchange = $("kind").onchange = $("sort").onchange = () => { shown.mine = PAGE; drawMine(); };
