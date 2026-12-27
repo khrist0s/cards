@@ -230,7 +230,7 @@ function drawMine() {
   list.sort(by[$("sort").value]);
   const box = $("mine");
   if (!list.length) {
-    const d = el("div", "empty", all.length ? "Nothing in your collection matches that." : "Your collection is empty.");
+    const d = el("div", "empty", all.length ? "Nothing in your inventory matches that." : "Your inventory is empty.");
     if (!all.length) { const b = el("button", "", "Add your first product"); b.type = "button"; b.onclick = () => go("add"); d.append(el("br"), b); }
     box.replaceChildren(d);
   } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
@@ -334,7 +334,7 @@ function openEdit(e, id = null) {
   $("elink").href = `https://www.tcgplayer.com/product/${Number(e.p)}`;
   $("eprint").replaceChildren(...prints.map(p => new Option(p, p))); $("eprint").value = e.v;
   $("econd").value = e.c; $("eqty").value = e.q; $("epaid").value = e.paid ?? ""; $("ehi").value = e.hi ?? ""; $("elo").value = e.lo ?? "";
-  $("edel").hidden = !id; $("esave").textContent = id ? "Save" : "Add to collection";
+  $("edel").hidden = !id; $("esave").textContent = id ? "Save" : "Add to inventory";
   $("edit").showModal(); editPrice();
 }
 function editPrice() {

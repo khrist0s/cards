@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <section id="open">
@@ -32,7 +32,7 @@
       <div><dt>Total invested</dt><dd id="wpaid">…</dd><dd class="small" id="wpaidnote"></dd></div>
       <div><dt>Market value</dt><dd id="wtotal">…</dd><dd class="small" id="wall"></dd></div>
     </dl>
-    <div class="ways"><a id="enter" class="go" href="#cards">View collection</a><a id="look" class="go line" href="#gallery">View gallery</a></div>
+    <div class="ways"><a id="enter" class="go" href="#cards">Inventory</a><a id="look" class="go line" href="#gallery">Gallery</a></div>
     <div id="range" class="chips" role="group" aria-label="Time shown"><button type="button">1Y</button><button type="button">6M</button><button type="button">3M</button><button type="button">1M</button></div>
     <div id="charts"></div>
   </div>
@@ -51,7 +51,7 @@
   <div class="wrap">
     <div class="top">
       <a class="back" href="#portfolio">← Back</a>
-      <h1>Collection</h1>
+      <h1>Inventory</h1>
       <button id="sync" class="ghost" type="button">Sync off</button>
     </div>
     <div class="worth">
@@ -62,7 +62,7 @@
       <svg id="chart" role="img" aria-label="Collection value over time" hidden></svg>
     </div>
     <nav>
-      <button data-view="collection" type="button">Collection</button>
+      <button data-view="collection" type="button">Inventory</button>
       <button data-view="add" type="button">Add Product</button>
       <button data-view="settings" type="button">Settings</button>
     </nav>
@@ -74,7 +74,7 @@
   <section id="collection">
     <div id="alerts" hidden><h2>Price alerts</h2><div id="hits"></div></div>
     <div class="bar">
-      <input id="filter" type="search" placeholder="Search my cards" aria-label="Search my cards">
+      <input id="filter" type="search" placeholder="Search inventory" aria-label="Search inventory">
       <select id="game" aria-label="Game"></select>
       <select id="kind" aria-label="Type"><option value="">All types</option><option value="card">Cards</option><option value="sealed">Sealed</option></select>
       <select id="sort" aria-label="Sort by">
@@ -155,6 +155,6 @@
   <div class="row"><button id="vprev" class="plain" type="button" aria-label="Previous">←</button><button id="vclose" type="button">Close</button><button id="vnext" class="plain" type="button" aria-label="Next">→</button></div>
 </dialog>
 <div id="toast" role="status" hidden><span></span> <button type="button">Undo</button></div>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 Pokémon and One Piece cards and sealed products, with daily TCGplayer market prices, on phone and desktop.
 
-The app opens on a welcome page, then the charts, then the collection.
+The app opens on a welcome page, then the Portfolio page with the charts. From there, Inventory is for adding and editing items, and Gallery is for viewing them.
 
 ## How it fits together
 - **This repository (public)** holds the app. It never holds the collection.
