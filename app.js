@@ -424,13 +424,14 @@ $("file").onchange = async () => {
   $("file").value = "";
 };
 
-/* ---------- welcome page: #portfolio opens the portfolio, so Back returns here ---------- */
-const atHome = () => location.hash !== "#portfolio";
+/* ---------- pages: opening page, then #portfolio (charts), then #cards (collection), so Back steps through them ---------- */
+const page = () => ({ "#portfolio": "welcome", "#cards": "cards" })[location.hash] || "open";
 function showPage() {
-  const home = atHome();
-  $("welcome").hidden = !home; document.body.classList.toggle("home", home);
-  document.querySelector("header").inert = document.querySelector("main").inert = home;
-  if (!home) scrollTo(0, 0);
+  const now = page(), over = now !== "cards";
+  for (const id of ["open", "welcome"]) $(id).hidden = id !== now;
+  document.body.classList.toggle("over", over);
+  document.querySelector("header").inert = document.querySelector("main").inert = over;
+  if (over) $(now).scrollTop = 0; else scrollTo(0, 0);
   drawChart(); drawWelcomeChart();
 }
 addEventListener("hashchange", showPage);
@@ -455,7 +456,7 @@ for (const cv of document.querySelectorAll(".rain")) {
     });
   };
   new ResizeObserver(size).observe(cv);
-  setInterval(() => { if (!document.hidden && !still.matches && (cv.closest("#welcome") !== null) === atHome()) step(); }, 90);
+  setInterval(() => { if (!document.hidden && !still.matches && (cv.closest("section")?.id || "cards") === page()) step(); }, 90);
 }
 
 /* ---------- start ---------- */
