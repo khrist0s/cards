@@ -13,7 +13,7 @@ input,select{width:100%;padding:8px 12px;border:1px solid var(--line);background
 :focus-visible{outline:2px solid var(--green);outline-offset:2px}
 a{color:var(--link)}
 
-/* portfolio page */
+/* inventory page */
 header{position:relative;overflow:hidden;background:#000;color:var(--ink);border-bottom:1px solid var(--line);padding-top:max(12px,env(safe-area-inset-top))}
 .top{display:flex;justify-content:space-between;align-items:center}
 header .wrap{position:relative}
@@ -59,7 +59,7 @@ dialog::backdrop{background:#000a}
 dialog form{margin:0}
 .pick{display:grid;grid-template-columns:120px 1fr;gap:16px}
 .pick p{color:var(--soft);font-size:14px;margin-block:4px}
-#toast{position:fixed;inset:auto 16px calc(16px + env(safe-area-inset-bottom));margin:auto;width:fit-content;background:#0a1a0e;color:var(--ink);border:1px solid var(--green);border-radius:10px;padding:8px 8px 8px 18px;display:flex;gap:16px;align-items:center;box-shadow:0 4px 24px #0006}
+#toast{position:fixed;z-index:6;inset:auto 16px calc(16px + env(safe-area-inset-bottom));margin:auto;width:fit-content;background:#0a1a0e;color:var(--ink);border:1px solid var(--green);border-radius:10px;padding:8px 8px 8px 18px;display:flex;gap:16px;align-items:center;box-shadow:0 4px 24px #0006}
 .two.even{grid-template-columns:1fr 1fr;align-items:end}
 form .hint{margin:-8px 0 0}.gap{margin:12px 0 6px}
 #alerts{background:var(--panel);border-radius:10px;padding:16px;margin-bottom:20px}
@@ -70,7 +70,7 @@ form .hint{margin:-8px 0 0}.gap{margin:12px 0 6px}
 .back{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;color:var(--green);background:#000a;font-weight:700;text-decoration:none}
 .hello .back{margin-bottom:24px}
 
-/* welcome page */
+/* welcome and portfolio pages */
 body.over{overflow:hidden}
 #open,#welcome,#gallery,#news{position:fixed;inset:0;z-index:5;background:#000;overflow:auto;display:grid;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom))}
 #open .rain,#welcome .rain,#gallery .rain,#news .rain{position:fixed;opacity:.24}
@@ -93,6 +93,7 @@ body.over{overflow:hidden}
 #charts .fill{fill:currentColor;opacity:.16}#charts .mark{stroke:var(--soft)}
 #charts .line{fill:none;stroke:currentColor;stroke-width:3;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 5px currentColor)}
 #charts .dot{fill:currentColor}#charts .paid{fill:none;stroke:var(--soft);stroke-dasharray:4 5}
+#charts .span{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px;font-size:14px}
 #charts .note{color:var(--soft);font-size:13px}
 #open{text-align:center;place-items:center}
 #open div{position:relative}
@@ -114,7 +115,6 @@ body.over{overflow:hidden}
 #epast{display:block;width:100%;height:110px;margin:10px 0 4px;overflow:visible}
 #epast path{fill:none;stroke:var(--green);stroke-width:2;stroke-linejoin:round}#epast .hi{fill:var(--up)}#epast .lo{fill:var(--down)}
 #epast text{fill:var(--soft);font-size:13px}#past .hint{margin:4px 0 0}
-#charts .span{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 20px;font-size:14px}
 
 /* gallery */
 #gallery .hello{margin:0 auto}

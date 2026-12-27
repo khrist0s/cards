@@ -18,10 +18,14 @@ let games = [], catalog = {}, priced = "", loaded = false;
 let view = "collection", shown = { mine: PAGE, find: PAGE }, editing = null;
 
 /* ---------- prices ---------- */
+const pastFiles = {}; // price history files already loaded
 const pricedAt = () => Date.parse(priced.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")); // Safari needs the colon in +00:00
+let checked = 0;
 async function loadCatalog() {
+  checked = Date.now();
   try {
     const meta = await (await fetch("data/meta.json", { cache: "no-cache" })).json();
+    if (loaded && meta.updated === priced) return false; // nothing new
     await Promise.all(meta.games.map(async g => {
       const d = await (await fetch(`data/${g.id}.json`, { cache: "no-cache" })).json();
       const cards = d.cards.map(([id, name, no, rarity, s, prices]) =>
@@ -29,13 +33,23 @@ async function loadCatalog() {
       catalog[g.id] = { cards, byId: new Map(cards.map(c => [c.id, c])) };
     }));
     games = meta.games; priced = meta.updated; loaded = true;
-    for (const s of ["game", "findgame"])
-      $(s).replaceChildren(new Option("All games", ""), ...games.map(g => new Option(g.name, g.id)));
+    for (const file in pastFiles) delete pastFiles[file];
+    for (const s of ["game", "findgame"]) {
+      const was = $(s).value;
+      $(s).replaceChildren(new Option("All games", ""), ...games.map(g => new Option(g.name, g.id))); $(s).value = was;
+    }
+    notice("");
     const age = (Date.now() - pricedAt()) / 864e5;
     if (age > 3) notice(`Prices haven't updated for ${Math.floor(age)} days. Open the Actions tab of your GitHub app repository and run "Update prices".`);
+    return true;
   } catch {
-    notice("Prices couldn't be loaded. Check your connection, then reopen the app. Your collection is safe.");
+    if (!loaded) notice("Prices couldn't be loaded. Check your connection, then reopen the app. Your collection is safe.");
+    return false;
   }
+}
+async function refresh() { // the app can stay open in the background for days
+  if (Date.now() - checked < 10 * 6e4 || !await loadCatalog()) return;
+  recordValue(); store.set("state", state); draw(); queueSync(); loadReleases();
 }
 const notice = t => { for (const id of ["notice", "wnotice"]) { $(id).textContent = t; $(id).hidden = !t; } };
 const cardOf = e => catalog[e.g]?.byId.get(e.p);
@@ -88,7 +102,7 @@ function drawHeader() {
   if (kinds.sealed.n) bits.push(`${kinds.sealed.n} sealed${worth(kinds.sealed)}`);
   if (loaded) {
     if (Math.abs(move) >= .005) bits.push(`${signed(move)} since the last update`);
-    if (paid) bits.push(`${signed(paidWorth - paid)} vs. what you paid`);
+    if (paid) bits.push(Math.abs(paidWorth - paid) < .005 ? "even with what you paid" : `${signed(paidWorth - paid)} vs. what you paid`);
     if (none) bits.push(`${none} without a price`);
   }
   $("sub").textContent = bits.join(" · ");
@@ -106,10 +120,11 @@ function drawChart() {
     make("text", { x: 0, y: 92 }, `${day(pts[0][0])}, ${money(v[0])}`), make("text", { x: w, y: 92, "text-anchor": "end" }, day(pts.at(-1)[0])));
 }
 function boughtAndNow(game, kind) { // only what has both a price paid and a market price, so the two can be compared
-  const r = { paid: 0, worth: 0, n: 0, skipped: 0, all: 0 };
+  const r = { paid: 0, worth: 0, n: 0, skipped: 0, unpaid: 0, all: 0 };
   for (const e of mine()) {
     if (!e.q || e.g !== game || kindOf(e) !== kind) continue;
     const p = priceOf(e); r.all += (p ?? 0) * e.q;
+    if (e.paid == null) r.unpaid += e.q;
     if (e.paid == null || p == null) { r.skipped += e.q; continue; }
     r.n += e.q; r.paid += e.paid * e.q; r.worth += p * e.q;
   }
@@ -138,7 +153,6 @@ function drawStats() {
 const RANGES = { "1Y": [366, "past year"], "6M": [183, "past 6 months"], "3M": [92, "past 3 months"], "1M": [31, "past month"] };
 let range = store.get("range", "1Y");
 if (!RANGES[range]) range = "1Y";
-const pastFiles = {};
 const loadPast = e => { // the small history file that holds this item
   const file = `data/history/${e.g}-${e.p % 100}.json`;
   return pastFiles[file] ??= fetch(file, { cache: "no-cache" }).then(r => { if (!r.ok) throw r.status; return r.json(); }).catch(x => { delete pastFiles[file]; throw x; });
@@ -183,7 +197,7 @@ async function drawGroup(box, { game, kind }) {
   if (box.turn !== turn) return;
   const { points, held } = past, paid = r.n && !r.skipped ? r.paid : null; // the bought-in line only fits when every item has a price paid
   const notes = [];
-  if (r.skipped) notes.push(`Add what you paid for ${r.skipped} more to see your bought in @ line.`);
+  if (r.unpaid) notes.push(`Add what you paid for ${r.unpaid} more to see your bought in @ line.`);
   if (held) notes.push(`${held} ${held === 1 ? "item is" : "items are"} newer than this graph, so ${held === 1 ? "it counts" : "they count"} at the first known price until release.`);
   note.textContent = notes.join(" ");
   if (points.length < 2) { svg.replaceChildren(); ends.replaceChildren(); move.textContent = "Not enough price history yet."; return; }
@@ -251,7 +265,10 @@ function drawFind() {
   }
   const low = q.toLowerCase();
   const list = games.filter(x => !g || x.id === g).flatMap(x => catalog[x.id].cards.filter(c => matches(c.text, q)));
-  const rank = c => c.name.toLowerCase().startsWith(low) || c.no.toLowerCase() === low ? 0 : 1;
+  const words = low.split(/\s+/), rank = c => { // the card itself first, then cards that only mention it, like "Shura (Luffy Deck)"
+    const name = c.name.toLowerCase();
+    return name.startsWith(low) || c.no.toLowerCase() === low ? 0 : words.some(w => name.replace(/\(.*?\)/g, "").includes(w)) ? 1 : 2;
+  };
   list.sort((a, b) => rank(a) - rank(b));
   $("found").textContent = list.length ? `${list.length.toLocaleString()} found, newest sets first` : "Nothing found. Try fewer words, or just the card number.";
   const have = {};
@@ -264,6 +281,7 @@ function drawFind() {
   }));
   $("more2").hidden = list.length <= shown.find;
 }
+
 /* ---------- gallery: for looking only, nothing here can change the collection ---------- */
 let gkind = "", gshown = [], gat = 0;
 function photo(img, pid, size) { // the big picture, or the small one if there isn't a big one
@@ -412,7 +430,7 @@ $("editform").onsubmit = ev => {
   }
   if (id && id !== key) state.entries[id] = { d: 1, u: now };
   state.entries[key] = next;
-  $("edit").close(); commit(); toast(id ? "Saved" : `Added ${e.n}`, before);
+  $("edit").close(); commit(); toast(id ? "Saved" : `${next.q ? "Added" : "Watching"} ${e.n}`, before);
 };
 $("edel").onclick = () => {
   const before = structuredClone(state.entries);
@@ -458,7 +476,7 @@ async function sync() {
     for (let n = 0; ; n++) {
       const res = await github("GET");
       let sha, remote = "";
-      if (res.ok) { 
+      if (res.ok) {
         let f = await res.json(); sha = f.sha;
         if (f.encoding === "none") { // over 1 MB, GitHub sends the content separately
           const blob = await github("GET", null, `git/blobs/${sha}`);
@@ -481,6 +499,7 @@ async function sync() {
       if (put.ok) break;
       if (put.status !== 409 && put.status !== 422 || n > 3) throw put.status; // changed elsewhere meanwhile: merge again
     }
+    if ($("notice").textContent.startsWith("Sync problem")) notice("");
     status("Synced", `Connected to ${conf.repo}. Last synced at ${new Date().toLocaleTimeString()}.`);
   } catch (e) {
     const why = e === "public" ? "That repository is public. Make it private, then connect again."
@@ -488,7 +507,9 @@ async function sync() {
       : e === 404 ? "GitHub can't find that repository. Check the name, and that the token can access it."
       : e === 403 ? "The token can't save to that repository. It needs Contents: Read and write."
       : "Couldn't reach GitHub. Your changes are saved on this device and will sync later.";
-    status(typeof e === "number" || e === "public" ? "Sync problem" : "Offline", why);
+    const problem = typeof e === "number" || e === "public";
+    status(problem ? "Sync problem" : "Offline", why);
+    if (problem) notice(`Sync problem: ${why}`);
   }
   syncing = false;
   if (again) { again = false; queueSync(); }
@@ -502,7 +523,7 @@ $("syncform").onsubmit = ev => {
 };
 $("disconnect").onclick = () => {
   conf = null; try { localStorage.removeItem("cards.sync"); } catch { }
-  $("token").value = ""; status("Sync off", "Disconnected. Your cards are still on this device.");
+  $("token").value = ""; notice(""); status("Sync off", "Disconnected. Your cards are still on this device.");
 };
 
 $("pct").onchange = () => { state.rules = { pct: Number($("pct").value), u: Date.now() }; commit(); };
@@ -578,7 +599,7 @@ $("find").oninput = $("findgame").onchange = () => { clearTimeout(typing); typin
 $("more1").onclick = () => { shown.mine += PAGE; drawMine(); };
 $("more2").onclick = () => { shown.find += PAGE; drawFind(); };
 addEventListener("resize", () => { drawChart(); drawWelcomeChart(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { sync(); refresh(); } });
 if (conf) { $("repo").value = conf.repo; $("token").value = conf.token; }
 showPage();
 draw();
