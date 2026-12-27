@@ -41,6 +41,7 @@ const cardOf = e => catalog[e.g]?.byId.get(e.p);
 const priceOf = e => cardOf(e)?.prices[e.v]?.[0] ?? null;
 const beforeOf = e => cardOf(e)?.prices[e.v]?.[1] ?? null;
 const moveOf = e => { const p = priceOf(e), b = beforeOf(e); return p == null || b == null ? 0 : p - b; };
+const kindOf = e => e.c === "Sealed" ? "sealed" : "card";
 const wasMove = e => { const p = priceOf(e), b = beforeOf(e), pct = state.rules?.pct; return pct && p != null && b && Math.abs(p - b) >= 1 && Math.abs(p - b) / b * 100 >= pct; };
 function alertsOf(e) { // keep in step with check_alerts.py
   const p = priceOf(e), out = [];
@@ -67,15 +68,19 @@ const signed = n => (n > 0 ? "▲\u00a0" : "▼\u00a0") + money(Math.abs(n));
 
 function drawHeader() {
   const all = mine();
-  let total = 0, move = 0, paid = 0, paidWorth = 0, none = 0, count = 0;
+  let total = 0, move = 0, paid = 0, paidWorth = 0, none = 0;
+  const kinds = { card: { n: 0, worth: 0 }, sealed: { n: 0, worth: 0 } };
   for (const e of all) {
-    const p = priceOf(e); count += e.q;
+    const p = priceOf(e), kind = kinds[kindOf(e)]; kind.n += e.q;
     if (p == null) { none += e.q; continue; }
-    total += p * e.q; move += moveOf(e) * e.q;
+    total += p * e.q; kind.worth += p * e.q; move += moveOf(e) * e.q;
     if (e.paid != null) { paid += e.paid * e.q; paidWorth += p * e.q; }
   }
   $("total").textContent = loaded ? money(total) : "…";
-  const bits = [`${count} card${count === 1 ? "" : "s"}`];
+  const both = loaded && kinds.card.n && kinds.sealed.n, worth = k => both ? ` (${money(k.worth)})` : "";
+  const bits = [];
+  if (kinds.card.n || !kinds.sealed.n) bits.push(`${kinds.card.n} card${kinds.card.n === 1 ? "" : "s"}${worth(kinds.card)}`);
+  if (kinds.sealed.n) bits.push(`${kinds.sealed.n} sealed${worth(kinds.sealed)}`);
   if (loaded) {
     if (Math.abs(move) >= .005) bits.push(`${signed(move)} since the last update`);
     if (paid) bits.push(`${signed(paidWorth - paid)} vs. what you paid`);
@@ -83,7 +88,7 @@ function drawHeader() {
   }
   $("sub").textContent = bits.join(" · ");
   drawChart();
-  return { total, count };
+  return { total };
 }
 function drawChart() {
   const pts = Object.entries(state.history).sort(([a], [b]) => a < b ? -1 : 1);
@@ -110,8 +115,8 @@ function drawAlerts() {
 }
 function drawMine() {
   drawAlerts();
-  const q = $("filter").value.trim(), g = $("game").value, all = mine();
-  const list = all.filter(e => (!g || e.g === g) && matches(`${e.n} ${e.no} ${e.s} ${e.v} ${e.c}`.toLowerCase(), q));
+  const q = $("filter").value.trim(), g = $("game").value, k = $("kind").value, all = mine();
+  const list = all.filter(e => (!g || e.g === g) && (!k || kindOf(e) === k) && matches(`${e.n} ${e.no} ${e.s} ${e.v} ${e.c}`.toLowerCase(), q));
   const worth = e => (priceOf(e) ?? -1) * e.q, by = {
     value: (a, b) => worth(b) - worth(a), up: (a, b) => moveOf(b) * b.q - moveOf(a) * a.q, down: (a, b) => moveOf(a) * a.q - moveOf(b) * b.q,
     recent: (a, b) => b.a - a.a, name: (a, b) => a.n.localeCompare(b.n)
@@ -119,7 +124,7 @@ function drawMine() {
   list.sort(by[$("sort").value]);
   const box = $("mine");
   if (!list.length) {
-    const d = el("div", "empty", all.length ? "None of your cards match that search." : "Your collection is empty.");
+    const d = el("div", "empty", all.length ? "Nothing in your collection matches that." : "Your collection is empty.");
     if (!all.length) { const b = el("button", "", "Add your first card"); b.type = "button"; b.onclick = () => go("add"); d.append(el("br"), b); }
     box.replaceChildren(d);
   } else box.replaceChildren(...list.slice(0, shown.mine).map(e => {
@@ -325,7 +330,7 @@ $("file").onchange = async () => {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.view));
 let typing;
 $("filter").oninput = () => { shown.mine = PAGE; drawMine(); };
-$("game").onchange = $("sort").onchange = () => { shown.mine = PAGE; drawMine(); };
+$("game").onchange = $("kind").onchange = $("sort").onchange = () => { shown.mine = PAGE; drawMine(); };
 $("find").oninput = $("findgame").onchange = () => { clearTimeout(typing); typing = setTimeout(() => { shown.find = PAGE; drawFind(); }, 150); };
 $("more1").onclick = () => { shown.mine += PAGE; drawMine(); };
 $("more2").onclick = () => { shown.find += PAGE; drawFind(); };
